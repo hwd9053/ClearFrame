@@ -69,6 +69,10 @@ py -3 -m unittest discover -s tests -v
 
 [ClearFrame.py](ClearFrame.py) 包含 Tkinter 桌面界面。[engine.py](engine.py) 负责转码、码流直拷和复核。[preview.py](preview.py) 和 [preview_worker.py](preview_worker.py) 分别负责预览窗口和解码进程。
 
+## AI 辅助开发声明
+
+[hwd9053](https://github.com/hwd9053) 负责确定 ClearFrame 的功能需求，并在 Windows 上进行实际测试。开发过程中使用了 OpenAI 的 ChatGPT 和 Codex，协助编写代码、排查问题、编写自动化测试和整理文档。ClearFrame 在本地处理视频，运行时无需调用 AI 服务。
+
 ## 许可
 
 ClearFrame 采用 [MIT + No Capture 1.1](LICENSE)（`LicenseRef-MITNC-1.1`）。这是一份源码公开许可，未被排除的使用者可按条款商用。由于对特定主体设有限制，它不符合 OSI 的开源定义。完整条款见 [LICENSE](LICENSE)。第三方依赖沿用各自的许可证。

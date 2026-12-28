@@ -69,6 +69,10 @@ py -3 -m unittest discover -s tests -v
 
 [ClearFrame.py](ClearFrame.py) contains the Tkinter interface. [engine.py](engine.py) handles encoding, stream copying and verification. [preview.py](preview.py) and [preview_worker.py](preview_worker.py) handle the preview window and decoding process.
 
+## AI-assisted development
+
+[hwd9053](https://github.com/hwd9053) defined ClearFrame’s features and tested the app on Windows. OpenAI’s ChatGPT and Codex assisted with implementation, debugging, automated tests and documentation. ClearFrame processes videos locally and needs no AI service to run.
+
 ## License
 
 ClearFrame uses the [MIT + No Capture License 1.1](LICENSE) (`LicenseRef-MITNC-1.1`). This source-available license permits commercial use by parties outside its exclusions. The exclusions place it outside the OSI Open Source Definition. See [LICENSE](LICENSE) for the full terms. Third-party dependencies retain their own licenses.
