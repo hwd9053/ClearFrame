@@ -2,7 +2,8 @@
 import sys, io, json, time, queue, threading, math, ctypes as ct
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-import av, engine
+from i18n import tr
+import av, engine, i18n
 from PIL import Image
 
 output_lock=threading.Lock()
@@ -28,7 +29,7 @@ class Speakers:
         self.pending=[]
         fmt=Format(1,2,48000,192000,4,16,0)
         if self.mm.waveOutOpen(ct.byref(self.dev),-1,ct.byref(fmt),0,0,0):
-            raise OSError('默认音频设备不可用')
+            raise OSError(tr('默认音频设备不可用'))
     def clean(self,all_done=False):
         while self.pending and (all_done or self.pending[0][0].flags&1):
             hdr,buf=self.pending.pop(0)
@@ -38,9 +39,9 @@ class Speakers:
         buf=ct.create_string_buffer(data)
         hdr=Header(ct.addressof(buf),len(data))
         args=self.dev,ct.byref(hdr),ct.sizeof(hdr)
-        if self.mm.waveOutPrepareHeader(*args):raise OSError('音频缓冲失败')
+        if self.mm.waveOutPrepareHeader(*args):raise OSError(tr('音频缓冲失败'))
         self.pending.append((hdr,buf))
-        if self.mm.waveOutWrite(*args):raise OSError('音频播放失败')
+        if self.mm.waveOutWrite(*args):raise OSError(tr('音频播放失败'))
     def close(self):
         self.mm.waveOutReset(self.dev)
         self.clean(True)
@@ -132,16 +133,16 @@ def planner(src,plans,base):
 class Viewer:
     def __init__(self,src,f):
         self.src,self.f=src,f
-        if not f.streams.video:raise ValueError('文件没有视频轨')
+        if not f.streams.video:raise ValueError(tr('文件没有视频轨'))
         self.v=v=f.streams.video[0]
         v.thread_type='AUTO'
         v.thread_count=4
         frame=next(f.decode(v),None)
-        if frame is None or frame.pts is None:raise ValueError('无法读取视频首帧')
+        if frame is None or frame.pts is None:raise ValueError(tr('无法读取视频首帧'))
         self.base=frame.pts*frame.time_base
         self.duration=engine.picture_duration(f,v,float(self.base))
         self.fps=float(v.average_rate or v.guessed_rate or 25)
-        if self.duration<=0:raise ValueError('无法获取视频时长')
+        if self.duration<=0:raise ValueError(tr('无法获取视频时长'))
         self.aspect=float(engine.ratio(v))
         self.original=(frame.width,frame.height)
         self.iterator=None
@@ -190,7 +191,7 @@ class Viewer:
         if abort.is_set():
             self.iterator=None
             return
-        if not pair:raise ValueError('无法定位该画面')
+        if not pair:raise ValueError(tr('无法定位该画面'))
         u,frame=pair
         self.at=u
         if op!='play':
@@ -226,6 +227,7 @@ class Viewer:
 
 def main():
     commands,plans=queue.Queue(),queue.Queue()
+    if len(sys.argv)>2:i18n.set_language(sys.argv[2])
     src=Path(sys.argv[1])
     with av.open(str(src)) as f:
         viewer=Viewer(src,f)

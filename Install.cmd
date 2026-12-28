@@ -12,7 +12,10 @@ if errorlevel 1 goto fail
 call Start.cmd
 exit /b %errorlevel%
 :fail
+chcp 65001 >nul
 echo Install 64-bit Python 3.12 or 3.13 with Tk, pip and the py launcher.
 echo Check the error above, then run Install.cmd again.
+echo 请安装 64 位 Python 3.12 或 3.13，勾选 Tk、pip 和 Python 启动器。
+echo 请查看上方错误，修复后重新运行 Install.cmd。
 pause
 exit /b 1

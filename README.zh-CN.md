@@ -10,7 +10,9 @@ ClearFrame 是一款在 Windows 本地运行的视频压缩与剪辑工具。你
 
 ## 选择处理方式
 
-程序界面为简体中文。“压缩视频”和“剪辑视频”可以独立勾选。
+**界面语言** · ClearFrame 1.10 首次启动时跟随 Windows 显示语言，中文系统默认简体中文，其他系统默认英文。在主窗口空闲时，使用右上角的下拉菜单选择 **简体中文** 或 **English**。切换立即生效，下次启动沿用选择。已有任务记录和报告保留原语言。
+
+“压缩视频”和“剪辑视频”可以独立勾选。
 
 | 你的目标 | 压缩视频 | 剪辑视频 | 导出结果 |
 | --- | :---: | :---: | --- |
@@ -24,7 +26,7 @@ ClearFrame 是一款在 Windows 本地运行的视频压缩与剪辑工具。你
 
 1. 安装 64 位 [Python for Windows](https://www.python.org/downloads/windows/) 3.12 或 3.13，保留 Tk、pip 和 Python 启动器。
 2. [下载 ZIP](https://github.com/hwd9053/ClearFrame/archive/refs/heads/main.zip) 并完整解压到可写目录，或使用 Git 克隆仓库。
-3. 首次双击 **Install.cmd**。它会创建虚拟环境，联网安装 PyAV 和 Pillow，然后启动 ClearFrame。以后双击 **Start.cmd** 即可。
+3. 首次双击 **Install.cmd**。它会创建虚拟环境，联网安装 PyAV 和 Pillow，然后启动 ClearFrame。以后双击 **Start.cmd** 即可。从 1.9 升级时也请运行一次 **Install.cmd**，将 PyAV 更新至 18.1.1。
 4. 点击 **添加视频** 或 **添加文件夹**。建议先用一段短视频试试，确认输出目录和播放效果后再批量处理。
 
 ClearFrame 保留原片，默认将结果保存到 `ClearFrame_Output`，遇到同名文件默认跳过。

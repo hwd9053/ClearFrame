@@ -1,4 +1,11 @@
-ClearFrame 1.9  |  Windows 10/11 x64  |  Intel QSV / NVIDIA NVENC
+ClearFrame 1.10  |  Windows 10/11 x64  |  Intel QSV / NVIDIA NVENC
+
+1.10  简体中文和英文界面
+
+首次运行或从 1.9 升级，请先双击 Install.cmd 安装依赖。以后可用 Start.cmd 启动。
+首次启动跟随 Windows 显示语言。中文系统默认简体中文，其他系统默认英文。空闲时可用主窗口右上角的下拉菜单直接切换简体中文和 English。
+语言偏好保存在程序目录的 language.json 中。切换语言不会清空已添加的视频、剪点或编码设置。已有结果和报告保留原语言。
+新任务的预览、处理消息、CSV 报告和自动添加的文件名标记使用所选语言，原片文件名保持不变。系统对话框和第三方报错可能使用其他语言。
 
 1.9  一次保留多段，可合并或分别导出
 

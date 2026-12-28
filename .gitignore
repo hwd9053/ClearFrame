@@ -29,3 +29,5 @@ ClearFrame_Output/
 *.zip
 *.exe
 *.dll
+language.json
+ClearFrame_Samples/

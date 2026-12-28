@@ -10,9 +10,11 @@ ClearFrame is a Windows desktop app for compressing and trimming videos locally.
 
 ## Choose a mode
 
-The app interface is in Simplified Chinese. The two checkboxes control compression and trimming independently.
+**Language** · ClearFrame 1.10 starts in Simplified Chinese on a Chinese-language Windows desktop and in English elsewhere. Use the selector at the top right to switch between **English** and **简体中文** when idle. Your choice is saved for the next launch. Existing results and reports keep their original language.
 
-| Goal | Compress (压缩视频) | Trim (剪辑视频) | Result |
+The two checkboxes control compression and trimming independently.
+
+| Goal | Compress | Trim | Result |
 | --- | :---: | :---: | --- |
 | Save space on a batch of videos | ✓ | — | Keep copies that meet your quality and size targets. |
 | Keep selected scenes at original quality | — | ✓ | Copy the original streams at keyframe boundaries. Join clips or export them separately. |
@@ -24,8 +26,8 @@ Trimming alone needs no hardware encoder. Compression requires a GPU and driver 
 
 1. Install 64-bit [Python for Windows](https://www.python.org/downloads/windows/) 3.12 or 3.13 with Tk, pip and the Python launcher.
 2. [Download the ZIP](https://github.com/hwd9053/ClearFrame/archive/refs/heads/main.zip) and extract it to a writable folder, or clone the repository.
-3. Double-click **Install.cmd**. It creates a virtual environment, downloads PyAV and Pillow, and opens ClearFrame. Use **Start.cmd** on subsequent runs.
-4. Click **添加视频** (Add videos) or **添加文件夹** (Add folder). Try one short video first and check the output before starting a batch.
+3. Double-click **Install.cmd**. It creates a virtual environment, downloads PyAV and Pillow, and opens ClearFrame. Use **Start.cmd** on subsequent runs. When upgrading from 1.9, run **Install.cmd** once to update PyAV to 18.1.1.
+4. Click **Add videos** or **Add folder**. Try one short video first and check the output before starting a batch.
 
 ClearFrame leaves the originals untouched. It saves results in `ClearFrame_Output` by default and skips existing filenames unless you change that setting.
 
@@ -33,11 +35,11 @@ ClearFrame leaves the originals untouched. It saves results in `ClearFrame_Outpu
 
 To keep minutes **1–3** and **6–9** of one video without re-encoding, follow these steps.
 
-1. Check **剪辑视频** (Trim), uncheck **压缩视频** (Compress), then double-click the video to open the preview.
-2. Enter `01:00` to `03:00`. Click **＋ 添加下一段** (Add next clip) and enter `06:00` to `09:00`.
-3. Choose **合并为一个视频** (Join into one video) or **分别导出** (Export separately). Joined clips must be in chronological order and must not overlap.
-4. Click **连续预览** (Preview all). Green marks your selection. Yellow shows the actual cuts. If both ranges match exactly, the joined video runs for five minutes.
-5. Click **应用剪点** (Apply cuts), then **检查剪点** (Check cuts) and **导出无损片段** (Export lossless clips). For a batch, **应用到整批** applies the same ranges to each source independently.
+1. Check **Trim**, uncheck **Compress**, then double-click the video to open the preview.
+2. Enter `01:00` to `03:00`. Click **＋ Add clip** and enter `06:00` to `09:00`.
+3. Choose **Join clips** or **Export separately**. Joined clips must be in chronological order and must not overlap.
+4. Click **Play all**. Green marks your selection. Yellow shows the actual cuts. If both ranges match exactly, the joined video runs for five minutes.
+5. Click **Apply cuts**, then **Check cuts** and **Export lossless clips**. For a batch, **Apply to batch** applies the same ranges to each source independently.
 
 **Check the actual cuts before sharing.** Stream copying may start at an earlier keyframe or end slightly early. Audio is cut at packet boundaries, so you may hear a brief gap at a join. The preview plays the source video. To judge compression quality, use a test encode.
 
@@ -51,7 +53,7 @@ To keep minutes **1–3** and **6–9** of one video without re-encoding, follow
 
 ## Compression and verification
 
-- **Test first.** Click **只试压** (Test encode) to generate silent samples and side-by-side images of matching frames. A size marked `≈` is an estimate. Re-encoding can make a video larger.
+- **Test first.** Click **Test encode** to generate silent samples and side-by-side images of matching frames. A size marked `≈` is an estimate. Re-encoding can make a video larger.
 - **Set your targets.** The defaults are a minimum SSIM of 0.990 and at least 20% space savings. A high score does not guarantee a visually lossless result. Optional VMAF scoring requires FFmpeg with the `libvmaf` filter.
 - **Check the output.** Full videos offer quick, standard and strict verification. When compressing and joining clips, ClearFrame checks each clip and applies the savings threshold to the combined output.
 - **Check compatibility.** The main target is 8-bit SDR video in YUV420P. ClearFrame may skip HDR, 10-bit video, unsupported subtitles or multiple video tracks. MP4 and MKV output depend on track compatibility.

@@ -5,6 +5,8 @@ from pathlib import Path
 from itertools import zip_longest
 import av, hashlib
 sys.path.insert(0,str(Path(__file__).resolve().parent))
+from i18n import tr
+import i18n
 from clocktext import clock
 
 EXT = {'.mp4','.mkv','.mov','.m4v','.avi','.webm','.mts','.ts','.m2ts','.flv','.wmv','.mpg','.mpeg'}
@@ -33,14 +35,14 @@ def test(codec):
     e.options=enc_params(22,codec)
     e.open()
     if not e.encode(av.VideoFrame(640,360,e.pix_fmt))+e.encode(None):
-        raise RuntimeError('没有编码输出')
+        raise RuntimeError(tr('没有编码输出'))
 
 def ratio(v):
     # Use FFmpeg's stream SAR, which includes container display metadata.
     r=v.sample_aspect_ratio
     if r is None or r==0:r=v.codec_context.sample_aspect_ratio
     if r is None or r==0:return Fraction(1)
-    if r<0:raise Skip('无效的像素宽高比')
+    if r<0:raise Skip(tr('无效的像素宽高比'))
     return Fraction(r)
 
 def ratio_text(r):
@@ -52,14 +54,14 @@ def geometry(v):
 
 def check_geometry(vin,vout,stage):
     expected,actual=geometry(vin),geometry(vout)
-    if expected[:2]!=actual[:2]:raise Skip(stage+'分辨率不符')
+    if expected[:2]!=actual[:2]:raise Skip(stage+tr('分辨率不符'))
     if expected[2:]!=actual[2:]:
-        raise Skip(f'{stage} SAR {ratio_text(actual[2])} 与原片 {ratio_text(expected[2])} 不符，未保存，请换封装或编码器')
+        raise Skip(tr('{0} SAR {1} 与原片 {2} 不符，未保存，请换封装或编码器', stage, ratio_text(actual[2]), ratio_text(expected[2])))
     return actual
 
 def stamp(pkt):
     pts=pkt.pts if pkt.pts is not None else pkt.dts
-    if pts is None or pkt.time_base is None:raise Skip('附属轨道时间戳缺失')
+    if pts is None or pkt.time_base is None:raise Skip(tr('附属轨道时间戳缺失'))
     return pts*pkt.time_base
 
 def audible_start(pkt):
@@ -93,10 +95,10 @@ def picture_duration(f,v,first):
 def inspect(src):
     with av.open(str(src)) as f:
         if len(f.streams.video)!=1 or any(s.type not in ('video','audio','subtitle','attachment') for s in f.streams):
-            raise Skip('多视频、封面或特殊数据轨，留待人工处理')
+            raise Skip(tr('多视频、封面或特殊数据轨，留待人工处理'))
         v=f.streams.video[0]
-        if v.disposition & av.stream.Disposition.attached_pic: raise Skip('封面轨')
-        if v.width%2 or v.height%2 or min(v.width,v.height)<144: raise Skip('尺寸不适合硬件编码')
+        if v.disposition & av.stream.Disposition.attached_pic: raise Skip(tr('封面轨'))
+        if v.width%2 or v.height%2 or min(v.width,v.height)<144: raise Skip(tr('尺寸不适合硬件编码'))
         _,_,sar,dar=geometry(v)
         send(sar=ratio_text(sar),dar=ratio_text(dar))
         starts={}
@@ -110,11 +112,11 @@ def inspect(src):
                     break
             elif pkt.size and pkt.stream.type in ('audio','subtitle') and pkt.stream.index not in starts:
                 starts[pkt.stream.index]=audible_start(pkt)
-        if frame is None or frame.time is None: raise Skip('无法定位首帧')
+        if frame is None or frame.time is None: raise Skip(tr('无法定位首帧'))
         guard(frame)
         first=frame.pts*frame.time_base
         duration=picture_duration(f,v,float(first))
-        if duration<1 or not v.average_rate or v.average_rate>240: raise Skip('时长或帧率异常 / 不足 1 秒')
+        if duration<1 or not v.average_rate or v.average_rate>240: raise Skip(tr('时长或帧率异常 / 不足 1 秒'))
         for s in f.streams.audio:
             if s.start_time is not None:starts.setdefault(s.index,s.start_time*s.time_base)
         origin=min([first,*starts.values(),*(chapter_time(c,'start') for c in f.chapters())])
@@ -124,17 +126,17 @@ def inspect(src):
 
 def guard(frame):
     if frame.format.name!='yuv420p' or frame.color_trc in (16,18) or frame.color_primaries==9 or frame.color_range==2:
-        raise Skip('HDR、广色域、全范围、10 位或特殊像素格式')
+        raise Skip(tr('HDR、广色域、全范围、10 位或特殊像素格式'))
     if frame.rotation or frame.interlaced_frame or frame.is_corrupt:
-        raise Skip('旋转、隔行或损坏的画面')
+        raise Skip(tr('旋转、隔行或损坏的画面'))
     if any(any(x in str(s.type) for x in ('DOVI','HDR','MASTERING','CONTENT_LIGHT')) for s in frame.side_data):
-        raise Skip('检测到 HDR 元数据')
+        raise Skip(tr('检测到 HDR 元数据'))
 
 def seek(f,v,start):
     if start>0 and (v.start_time is None or start>float(v.start_time*v.time_base)+.000001):f.seek(int(start/v.time_base),stream=v,backward=True)
 
 def transcode(src,out,cq,info,segment=None,cut=None):
-    if out.exists() or src.resolve()==out.resolve():raise Skip('临时目标已存在')
+    if out.exists() or src.resolve()==out.resolve():raise Skip(tr('临时目标已存在'))
     count,packets,w,h,sar,edges=_encode(src,out,cq,info,segment,cut)
     if sar!=1 and out.suffix.lower()=='.mkv':
         # Some encoders emit square-pixel AV1 even when given an explicit SAR.
@@ -143,7 +145,7 @@ def transcode(src,out,cq,info,segment=None,cut=None):
         helper=runpy.run_path(str(Path(__file__).resolve().with_name('mkv_display.py')))
         try:helper['set_display'](out,w,h,sar)
         except helper['LayoutError'] as exc:
-            raise Skip('无法精确保留 MKV 显示比例，请尝试 MP4 · '+str(exc)) from exc
+            raise Skip(tr('无法精确保留 MKV 显示比例，请尝试 MP4 · ')+str(exc)) from exc
     return count,packets,edges
 
 def _encode(src,out,cq,info,segment=None,cut=None):
@@ -191,7 +193,7 @@ def _encode(src,out,cq,info,segment=None,cut=None):
             check()
             if packet.stream.index!=vin.index:
                 if packet.size:
-                    if packet.pts is None and packet.dts is None: raise Skip('附属轨道时间戳缺失')
+                    if packet.pts is None and packet.dts is None: raise Skip(tr('附属轨道时间戳缺失'))
                     if cut and not trim_aux(packet,*cut):continue
                     new_stream=copies[packet.stream.index]
                     if packet.stream.type in ('audio','subtitle'):
@@ -213,7 +215,7 @@ def _encode(src,out,cq,info,segment=None,cut=None):
                     packets+=1
                 continue
             for frame in packet.decode():
-                if frame.pts is None: raise Skip('视频时间戳缺失')
+                if frame.pts is None: raise Skip(tr('视频时间戳缺失'))
                 t=frame.time
                 if cut:
                     if t+1e-6<begin:continue
@@ -226,10 +228,10 @@ def _encode(src,out,cq,info,segment=None,cut=None):
                 stream_sar=vin.codec_context.sample_aspect_ratio
                 if stream_sar:
                     if initial_codec_sar is not None and stream_sar!=initial_codec_sar:
-                        raise Skip('编码过程中像素比例发生变化，未保存')
+                        raise Skip(tr('编码过程中像素比例发生变化，未保存'))
                     initial_codec_sar=stream_sar
-                if (frame.width,frame.height)!=(vo.width,vo.height): raise Skip('分辨率发生变化')
-                if previous is not None and t<=previous: raise Skip('时间戳不连续')
+                if (frame.width,frame.height)!=(vo.width,vo.height): raise Skip(tr('分辨率发生变化'))
+                if previous is not None and t<=previous: raise Skip(tr('时间戳不连续'))
                 previous=t
                 if anchor is None: anchor=frame.pts if segment else round(origin/frame.time_base)
                 frame.pts-=anchor
@@ -237,11 +239,11 @@ def _encode(src,out,cq,info,segment=None,cut=None):
                 for p in vo.encode(frame): dest.mux(p)
                 count+=1
                 if not segment and time.monotonic()>tick:
-                    progress(f'整片编码  {min(100,(t-first)/dur*100):.1f}%')
+                    progress(tr('整片编码  {0:.1f}%', min(100, (t - first) / dur * 100)))
                     tick=time.monotonic()+.5
             else: continue
             break
-        if count<1: raise Skip('没有可编码帧')
+        if count<1: raise Skip(tr('没有可编码帧'))
         for p in vo.encode(None): dest.mux(p)
         return count,packets,vin.width,vin.height,sar,edges
 
@@ -264,14 +266,14 @@ def all_frames(container,expected_aux):
             yield from packet.decode()
         elif packet.size:
             aux+=1
-    if aux!=expected_aux: raise Skip('音频或字幕包数量不符')
+    if aux!=expected_aux: raise Skip(tr('音频或字幕包数量不符'))
 
 def compare(src,out,info,segment=None,shots=None,expected_aux=None):
     """Frame alignment, decoded length and sampled SSIM. Both clips decode to EOF."""
     dur,first,_,_,fps,origin=info
     begin,length=segment or (first,dur)
     with av.open(str(src)) as left,av.open(str(out)) as right:
-        check_geometry(left.streams.video[0],right.streams.video[0],'样片' if segment else '成片')
+        check_geometry(left.streams.video[0],right.streams.video[0],tr('样片') if segment else tr('成片'))
         if not segment:
             left.streams.video[0].thread_type='AUTO'
             left.streams.video[0].thread_count=4
@@ -286,20 +288,20 @@ def compare(src,out,info,segment=None,shots=None,expected_aux=None):
         aligned=False
         for n,(a,b) in enumerate(zip_longest(ref,decoded)):
             check()
-            if a is None or b is None or b.is_corrupt: raise Skip('解码帧数或完整性不符')
+            if a is None or b is None or b.is_corrupt: raise Skip(tr('解码帧数或完整性不符'))
             if n==0:
                 offset=b.time-a.time
-                if not segment and abs(offset+float(origin))>.15: raise Skip('时间轴偏移过大')
-            if abs(b.time-a.time-offset)>.005: raise Skip('帧时间戳不匹配')
+                if not segment and abs(offset+float(origin))>.15: raise Skip(tr('时间轴偏移过大'))
+            if abs(b.time-a.time-offset)>.005: raise Skip(tr('帧时间戳不匹配'))
             if n%step: continue
             if not segment and time.monotonic()>tick:
-                progress(f'复核帧数与画质  {min(100,(a.time-first)/dur*100):.1f}%')
+                progress(tr('复核帧数与画质  {0:.1f}%', min(100, (a.time - first) / dur * 100)))
                 tick=time.monotonic()+.5
             aligned=True
             if ff and not shots:continue
             if shots and a.time>=begin+length*.5:
-                a.to_image().save(str(shots)+'_A_原帧.png')
-                b.to_image().save(str(shots)+'_B_压缩.png')
+                a.to_image().save(str(shots)+tr('_A_原帧.png'))
+                b.to_image().save(str(shots)+tr('_B_压缩.png'))
                 shots=None
             if ff:continue
             for frame in (a,b):
@@ -319,7 +321,7 @@ def compare(src,out,info,segment=None,shots=None,expected_aux=None):
             r.push(b)
             scores.append(float(sink.pull().metadata['lavfi.ssim.All']))
         if ff and aligned:return None
-        if not scores: raise Skip('没有有效评分')
+        if not scores: raise Skip(tr('没有有效评分'))
         return sum(scores)/len(scores)
 
 def vmaf(src,out,info,segment=None,both=False):
@@ -348,14 +350,14 @@ def vmaf(src,out,info,segment=None,both=False):
         finally:
             if p.poll() is None: p.kill()
     m=re.findall(r'VMAF score:\s*([0-9.]+)',log)
-    if p.returncode or not m: raise RuntimeError('VMAF 计算失败 '+log[-320:])
+    if p.returncode or not m: raise RuntimeError(tr('VMAF 计算失败 ')+log[-320:])
     return float(m[-1])
 
 def verify_sync(out,edges,first,offset):
     # Compare the first and last packet of each copied track against video time.
     # Seek near each boundary instead of scanning the entire output again.
     if not edges:
-        send(sync_result='无音频或字幕时间戳需核对')
+        send(sync_result=tr('无音频或字幕时间戳需核对'))
         return
     notes=[]
     worst=0.
@@ -364,8 +366,8 @@ def verify_sync(out,edges,first,offset):
         for index,(kind,effective,raw,last) in edges.items():
             check()
             stream=f.streams[index]
-            name=('音轨' if kind=='audio' else '字幕')+str(index)
-            if stream.type!=kind:raise Skip(name+' 顺序异常')
+            name=(tr('音轨') if kind=='audio' else tr('字幕'))+str(index)
+            if stream.type!=kind:raise Skip(name+tr(' 顺序异常'))
             for head,original in ((True,raw),(False,last)):
                 aim=float(original)+offset
                 if not head and last==raw:continue
@@ -377,10 +379,10 @@ def verify_sync(out,edges,first,offset):
                             if pkt.size:
                                 hit=float(audible_start(pkt))
                                 break
-                        else:raise Skip(name+' 没有数据')
+                        else:raise Skip(name+tr(' 没有数据'))
                 else:
                     try:f.seek(max(0,int((aim-1.)/v.time_base)),stream=v,backward=True)
-                    except (ValueError,av.error.FFmpegError):raise Skip(name+' 无法定位轨道边界')
+                    except (ValueError,av.error.FFmpegError):raise Skip(name+tr(' 无法定位轨道边界'))
                     hit=None
                     for pkt in f.demux():
                         check()
@@ -389,42 +391,42 @@ def verify_sync(out,edges,first,offset):
                         if pkt.stream.index!=index:continue
                         hit=float(audible_start(pkt) if head else stamp(pkt))
                         if head or hit>aim+.005:break
-                    if hit is None:raise Skip(name+' 无法复核首尾时间戳')
+                    if hit is None:raise Skip(name+tr(' 无法复核首尾时间戳'))
                 diff=hit-float(effective if head else last)-offset
                 worst=max(worst,abs(diff))
-                boundary='起点' if head else '尾点'
-                if abs(diff)>.005:raise Skip(f'{name} {boundary}相对视频变化 {diff*1000:+.1f} ms')
+                boundary=tr('起点') if head else tr('尾点')
+                if abs(diff)>.005:raise Skip(tr('{0} {1}相对视频变化 {2:+.1f} ms', name, boundary, diff * 1000))
             notes.append(f'{name} {1000*(float(effective)-first):+.1f} ms')
     send(sync_result=' / '.join(notes),sync_error_ms=round(worst*1000,3))
 
 def verify(src,out,counts,info):
     with av.open(str(src)) as a, av.open(str(out)) as b:
         fmt='mp4' if out.suffix.lower()=='.mp4' else 'matroska'
-        if fmt not in b.format.name.split(','): raise Skip('实际封装格式与目标不符')
+        if fmt not in b.format.name.split(','): raise Skip(tr('实际封装格式与目标不符'))
         def tracks(f):
             return sorted((s.type,s.name) for s in f.streams if s.type!='video')
-        if tracks(a)!=tracks(b) or len(a.chapters())!=len(b.chapters()): raise Skip('轨道或章节不符')
+        if tracks(a)!=tracks(b) or len(a.chapters())!=len(b.chapters()): raise Skip(tr('轨道或章节不符'))
         def span(file):
             elapsed=(file.duration or 0)/av.time_base
             if 'matroska' in file.format.name: elapsed-=(file.start_time or 0)/av.time_base
             return elapsed
-        if a.duration and b.duration and abs(span(a)-span(b))>.5:raise Skip('归一化后时长相差超过 0.5 秒')
-        if b.streams.video[0].name not in ('av1','libdav1d','libaom-av1','hevc'): raise Skip('编码格式错误')
-        if len(b.streams.video)!=1: raise Skip('视频轨数量异常')
+        if a.duration and b.duration and abs(span(a)-span(b))>.5:raise Skip(tr('归一化后时长相差超过 0.5 秒'))
+        if b.streams.video[0].name not in ('av1','libdav1d','libaom-av1','hevc'): raise Skip(tr('编码格式错误'))
+        if len(b.streams.video)!=1: raise Skip(tr('视频轨数量异常'))
         vin,vout=a.streams.video[0],b.streams.video[0]
-        _,_,sar,dar=check_geometry(vin,vout,'成片')
+        _,_,sar,dar=check_geometry(vin,vout,tr('成片'))
         send(out_sar=ratio_text(sar),out_dar=ratio_text(dar))
-        if vout.frames and vout.frames!=counts[0]:raise Skip('成片帧数与转码记录不符')
+        if vout.frames and vout.frames!=counts[0]:raise Skip(tr('成片帧数与转码记录不符'))
         if vout.duration and vin.duration and abs(float(vout.duration*vout.time_base-vin.duration*vin.time_base))>.5:
-            raise Skip('视频轨时长不符')
+            raise Skip(tr('视频轨时长不符'))
         first=next(b.decode(video=0),None)
-        if first is None or first.time is None or first.is_corrupt:raise Skip('无法解码成片首帧')
+        if first is None or first.time is None or first.is_corrupt:raise Skip(tr('无法解码成片首帧'))
         offset=first.time-info[1]
-        if abs(offset+float(info[5]))>.15:raise Skip('归一化后视频起点异常')
+        if abs(offset+float(info[5]))>.15:raise Skip(tr('归一化后视频起点异常'))
         for before,after in zip(a.chapters(),b.chapters()):
             for key in ('start','end'):
                 if abs(float(chapter_time(after,key)-chapter_time(before,key))-offset)>.005:
-                    raise Skip('章节相对视频的时间变化超过 5 ms')
+                    raise Skip(tr('章节相对视频的时间变化超过 5 ms'))
         send(out_video_start=round(first.time,6))
     verify_sync(out,counts[2],info[1],offset)
     return offset
@@ -444,7 +446,7 @@ def interval(f,t,length,tail):
     f.seek(int(max(float((v.start_time or 0)*v.time_base),t-.08)/v.time_base),stream=v,backward=True)
     for x in f.decode(v):
         check()
-        if x.time is None or x.is_corrupt:raise Skip('抽查帧损坏或没有时间戳')
+        if x.time is None or x.is_corrupt:raise Skip(tr('抽查帧损坏或没有时间戳'))
         if x.time<t-.000001:continue
         if not tail and x.time>=t+length-.000001:break
         yield x
@@ -459,7 +461,7 @@ def sampled(src,out,info,offset):
             f.streams.video[0].thread_count=4
         for ix,(pos,length) in enumerate(plan,1):
             check()
-            progress(f'标准复核  {ix}/{len(plan)}  ·  {int(pos)//60}分{int(pos)%60:02d}秒')
+            progress(tr('标准复核  {0}/{1}  ·  {2}分{3:02d}秒', ix, len(plan), int(pos) // 60, int(pos) % 60))
             start=pos+first
             tail=ix==len(plan)
             # Follow the source clock and match the nearest output frame within 5 ms.
@@ -471,10 +473,10 @@ def sampled(src,out,info,offset):
             for j,ref in enumerate(interval(a,start,length,tail)):
                 t=ref.time
                 while dst is not None and dst.time<t+offset-.005:
-                    if last is not None:raise Skip('抽查范围内有额外帧')
+                    if last is not None:raise Skip(tr('抽查范围内有额外帧'))
                     dst=next(right,None)
-                if dst is None or abs(dst.time-t-offset)>.005:raise Skip('抽查时间轴未对齐')
-                if last is None and t-start>max(.2,2/fps):raise Skip('抽查起点不完整')
+                if dst is None or abs(dst.time-t-offset)>.005:raise Skip(tr('抽查时间轴未对齐'))
+                if last is None and t-start>max(.2,2/fps):raise Skip(tr('抽查起点不完整'))
                 last=t
                 if j%max(1,round(fps/6))==0 and not ff:
                     for frame in (ref,dst):
@@ -495,14 +497,14 @@ def sampled(src,out,info,offset):
                     local.append(float(sink.pull().metadata['lavfi.ssim.All']))
                 dst=next(right,None)
             if last is None or start+length-last>max(.2,2/fps) or (tail and dst is not None):
-                raise Skip('片段不完整')
+                raise Skip(tr('片段不完整'))
             right.close()
             if ff:
                 # Seek relative to each container's own timeline.
                 if abs(offset)>.001 or abs(first)>.001 or abs(a.start_time or 0)>1000 or abs(b.start_time or 0)>1000:
-                    raise Skip('VMAF 需要严格时间轴复核')
+                    raise Skip(tr('VMAF 需要严格时间轴复核'))
                 local=[vmaf(src,out,info,(pos,length),both=True)]
-            if not local:raise Skip('抽查无有效帧')
+            if not local:raise Skip(tr('抽查无有效帧'))
             values.append(sum(local)/len(local))
             send(review_samples=' | '.join(f'{tm:.2f}s {score:.5f}' for (tm,_),score in zip(plan,values)))
     return sum(values)/len(values)
@@ -510,13 +512,13 @@ def sampled(src,out,info,offset):
 REVIEWS={'fast':'快速','standard':'标准','strict':'严格'}
 def review_file(src,out,counts,info,review,target):
     started=time.perf_counter()
-    kind=REVIEWS[review]
+    kind=tr(REVIEWS[review])
     try:
         check()
-        progress(kind+'复核 · 核对封装、轨道与时长')
+        progress(kind+tr('复核 · 核对封装、轨道与时长'))
         offset=verify(src,out,counts,info)
         if review=='fast':
-            send(score_origin='试压最低分（成片未评分）')
+            send(score_origin=tr('试压最低分（成片未评分）'))
             return None
         if review=='standard' and info[0]>=25:
             try:
@@ -525,19 +527,19 @@ def review_file(src,out,counts,info,review,target):
                 reason=str(exc)[:120]
             else:
                 if value>=target:
-                    send(score_origin='成片分段均分')
+                    send(score_origin=tr('成片分段均分'))
                     return value
-                reason='抽查均分低于目标，改用全片均分判定'
-            kind='标准转严格'
+                reason=tr('抽查均分低于目标，改用全片均分判定')
+            kind=tr('标准转严格')
             send(review_reason=reason)
-            progress('抽查需确认 · 转为严格复核')
+            progress(tr('抽查需确认 · 转为严格复核'))
         elif review=='standard':
-            kind='标准（短片全检）'
+            kind=tr('标准（短片全检）')
         value=compare(src,out,info,expected_aux=counts[1])
         if ff:
-            progress('全片抽帧 VMAF')
+            progress(tr('全片抽帧 VMAF'))
             value=vmaf(src,out,info)
-        send(score_origin='全片抽帧均分')
+        send(score_origin=tr('全片抽帧均分'))
         return value
     finally:
         send(review_done=kind,review_seconds=round(time.perf_counter()-started,3))
@@ -564,7 +566,7 @@ def audio_rate(src,segments,fallback):
         return round(total*8/sum(x[1] for x in segments)) if total else fallback
 
 def container_for(src,preference):
-    if preference not in ('auto','mp4','mkv'): raise ValueError('未知封装格式')
+    if preference not in ('auto','mp4','mkv'): raise ValueError(tr('未知封装格式'))
     with av.open(str(src)) as f:
         audio=list(f.streams.audio)
         subtitles=[s.name for s in f.streams.subtitles]
@@ -576,8 +578,8 @@ def container_for(src,preference):
         if preference=='auto':
             if mov_text and mp4_ok:return 'mp4'
             preference='mp4' if mp4_ok and not complex_audio and not subtitles else 'mkv'
-        if preference=='mp4' and not mp4_ok: raise Skip('当前直拷策略不支持该 MP4 组合，请选自动或 MKV')
-        if preference=='mkv' and mov_text: raise Skip('mov_text 字幕不能直接复制到 MKV，请选 MP4 或保留原片')
+        if preference=='mp4' and not mp4_ok: raise Skip(tr('当前直拷策略不支持该 MP4 组合，请选自动或 MKV'))
+        if preference=='mkv' and mov_text: raise Skip(tr('mov_text 字幕不能直接复制到 MKV，请选 MP4 或保留原片'))
         return preference
 
 def output_path(src,root,encoder,ext,naming):
@@ -588,18 +590,18 @@ def output_path(src,root,encoder,ext,naming):
 
 def available(path,number):
     if not path.exists():return path
-    if not number:raise Skip('已有同名文件，未覆盖')
+    if not number:raise Skip(tr('已有同名文件，未覆盖'))
     for n in range(2,10001):
         p=path.with_name(f'{path.stem} ({n}){path.suffix}')
         if not p.exists():return p
-    raise Skip('同名文件过多')
+    raise Skip(tr('同名文件过多'))
 
 def handle(src,root,trial,target,minimum,cap=44,force=False,container='auto',naming='codec',number=False,review='standard',trim=None,partial=False):
     original=src.stat()
     size=original.st_size
     send(size=size)
     mode='ICQ' if codec.endswith('_qsv') else 'CQ'
-    progress('分析视频')
+    progress(tr('分析视频'))
     info=inspect(src)
     cut=None
     named=src
@@ -617,7 +619,7 @@ def handle(src,root,trial,target,minimum,cap=44,force=False,container='auto',nam
     if not cut:abr=audio_rate(src,segments,abr)
     send(audio_kbps=round(abr/1000),samples=len(segments),encoder=codec,cap=cap)
     root.mkdir(parents=True,exist_ok=True)
-    if shutil.disk_usage(root).free<128*1024**2: raise Skip('可用空间不足 128 MB')
+    if shutil.disk_usage(root).free<128*1024**2: raise Skip(tr('可用空间不足 128 MB'))
     with tempfile.TemporaryDirectory(prefix='.cf-',dir=root) as tmp:
         scratch=Path(tmp)
         best=None
@@ -629,7 +631,7 @@ def handle(src,root,trial,target,minimum,cap=44,force=False,container='auto',nam
             clips=[]
             scores=[]
             for j,seg in enumerate(segments,1):
-                progress(f'试压 {mode} {cq}  ·  {j}/{len(segments)}')
+                progress(tr('试压 {0} {1}  ·  {2}/{3}', mode, cq, j, len(segments)))
                 out=scratch/f'CQ{cq}_{j}.{ext}'
                 transcode(src,out,cq,info,seg)
                 clips.append(out)
@@ -639,11 +641,11 @@ def handle(src,root,trial,target,minimum,cap=44,force=False,container='auto',nam
                 if sc<target: break
             value=min(scores)
             passed=value>=target
-            label='未达标'
+            label=tr('未达标')
             if len(clips)==len(segments):
                 estimated=sum(p.stat().st_size for p in clips)*dur/(length*len(clips))+abr*dur/8
                 if passed:
-                    label=(f'预计节省 {100*(1-estimated/size):.1f}%' if estimated<size else f'预计增大 {100*(estimated/size-1):.1f}%')
+                    label=(tr('预计节省 {0:.1f}%', 100 * (1 - estimated / size)) if estimated<size else tr('预计增大 {0:.1f}%', 100 * (estimated / size - 1)))
                     if best is None or estimated<best[0]: best=estimated,cq,value,clips
             history.append(f'{mode} {cq}    {value:.5f}    {label}')
             send(cq=cq,score=round(value,5),history=' | '.join(history))
@@ -651,47 +653,47 @@ def handle(src,root,trial,target,minimum,cap=44,force=False,container='auto',nam
             else: hi=cq-1
             for clip in clips:
                 if not best or clip not in best[3]: clip.unlink(missing_ok=True)
-        if best is None: raise Skip(f'{mode} 14–{cap} 未找到达标档位')
+        if best is None: raise Skip(tr('{0} 14–{1} 未找到达标档位', mode, cap))
         estimated,cq,value,clips=best
         gain=100*(1-estimated/size)
-        send(cq=cq,score=round(value,5),gain=round(gain,1),estimated=int(estimated),trial_score=round(value,5),score_origin='试压最低分')
+        send(cq=cq,score=round(value,5),gain=round(gain,1),estimated=int(estimated),trial_score=round(value,5),score_origin=tr('试压最低分'))
         if trial:
             ready=scratch/'ready'
             ready.mkdir()
             for i,(seg,out) in enumerate(zip(segments,clips),1):
-                prefix=f'{dest.stem} - 样片{i:02}'
+                prefix=tr('{0} - 样片{1:02}', dest.stem, i)
                 compare(src,out,info,seg,ready/prefix)
                 out.rename(ready/f'{prefix} - {seg[0]-first:.2f}s {mode}{cq}.{ext}')
             check()
-            keep=root/'试压样片'/f'{dest.stem} - {codec.split("_")[1].upper()} {mode}{cq}'
+            keep=root/tr('试压样片')/f'{dest.stem} - {codec.split("_")[1].upper()} {mode}{cq}'
             keep.parent.mkdir(exist_ok=True)
             keep=available(keep,True)
             ready.rename(keep)
             send(result=str(keep))
-            if gain<0:return '试压完成 · 预计增大'
-            return '试压完成' if gain>=minimum else '试压完成 · 收益低'
-        if gain<0 and not force:raise Skip('预计增大，保留原片')
-        if gain<minimum and not force: raise Skip('预计节省不足' + (f'（已到 {mode} 上限）' if cq==cap else ''))
-        if shutil.disk_usage(root).free<estimated*1.1+128*1024**2: raise Skip('预计可用空间不足')
-        out=scratch/f'{dest.stem}.处理中.{ext}'
+            if gain<0:return tr('试压完成 · 预计增大')
+            return tr('试压完成') if gain>=minimum else tr('试压完成 · 收益低')
+        if gain<0 and not force:raise Skip(tr('预计增大，保留原片'))
+        if gain<minimum and not force: raise Skip(tr('预计节省不足') + (tr('（已到 {0} 上限）', mode) if cq==cap else ''))
+        if shutil.disk_usage(root).free<estimated*1.1+128*1024**2: raise Skip(tr('预计可用空间不足'))
+        out=scratch/tr('{0}.处理中.{1}', dest.stem, ext)
         started=time.perf_counter()
         counts=transcode(src,out,cq,info,cut=cut)
         send(encode_seconds=round(time.perf_counter()-started,2))
         actual=out.stat().st_size
         gain=100*(1-actual/size)
         send(gain=round(gain,1),actual=actual)
-        if not partial and actual>size:raise Skip('实际增大，未保存成片')
-        if not partial and (gain<minimum or actual>=size): raise Skip('实际节省不足')
+        if not partial and actual>size:raise Skip(tr('实际增大，未保存成片'))
+        if not partial and (gain<minimum or actual>=size): raise Skip(tr('实际节省不足'))
         value=review_clip(src,out,counts,info,cut) if cut else review_file(src,out,counts,info,review,target)
         if value is not None:
             send(score=round(value,5))
-            if not value>=target: raise Skip('成片抽帧均分未达标')
+            if not value>=target: raise Skip(tr('成片抽帧均分未达标'))
         check()
-        if src.stat().st_mtime_ns!=original.st_mtime_ns or src.stat().st_size!=original.st_size: raise Skip('源文件已变动')
-        if dest.exists(): raise Skip('已有输出')
+        if src.stat().st_mtime_ns!=original.st_mtime_ns or src.stat().st_size!=original.st_size: raise Skip(tr('源文件已变动'))
+        if dest.exists(): raise Skip(tr('已有输出'))
         out.rename(dest) # Windows refuses to replace an existing file
         send(result=str(dest))
-        return '已完成'
+        return tr('已完成')
 
 # Cutting uses the original presentation timeline, with zero at the first picture.
 def trim_chapters(chapters,start,stop):
@@ -709,18 +711,18 @@ def trim_aux(p,start,stop):
     t=stamp(p)
     if p.stream.type=='subtitle':
         if p.stream.name not in ('subrip','srt','ass','ssa','webvtt'):
-            raise Skip('该字幕格式暂不支持安全剪辑')
-        if not p.duration:raise Skip('字幕时长缺失，无法确定剪点')
+            raise Skip(tr('该字幕格式暂不支持安全剪辑'))
+        if not p.duration:raise Skip(tr('字幕时长缺失，无法确定剪点'))
         lo,hi=max(t,start),min(t+p.duration*p.time_base,stop)
         if hi<=lo:return False
         p.pts=p.dts=round(lo/p.time_base)
         p.duration=round((hi-lo)/p.time_base)
         return p.duration>0
-    if p.stream.type!='audio':raise Skip('剪辑暂不支持此附属轨道')
+    if p.stream.type!='audio':raise Skip(tr('剪辑暂不支持此附属轨道'))
     if not start<=t<stop:return False
     if p.duration:duration=p.duration*p.time_base
     elif p.stream.frame_size and p.stream.sample_rate:duration=Fraction(p.stream.frame_size,p.stream.sample_rate)
-    else:raise Skip('音频包时长缺失，无法确定剪点')
+    else:raise Skip(tr('音频包时长缺失，无法确定剪点'))
     return t+duration<=stop
 
 def cut_seek(f,v,t):
@@ -730,25 +732,25 @@ def cut_seek(f,v,t):
 
 def cut_plan(src,trim,compressed):
     requested,ending,mode=trim
-    send(requested=clock(requested)+' → '+clock(ending),operation='剪辑并压缩' if compressed else '无损剪辑')
+    send(requested=clock(requested)+' → '+clock(ending),operation=tr('剪辑并压缩') if compressed else tr('无损剪辑'))
     with av.open(str(src)) as f:
         if len(f.streams.video)!=1 or any(s.type not in ('video','audio','subtitle') for s in f.streams):
-            raise Skip('剪辑暂不支持多视频、附件或特殊轨道')
+            raise Skip(tr('剪辑暂不支持多视频、附件或特殊轨道'))
         v=f.streams.video[0]
-        if v.disposition & av.stream.Disposition.attached_pic:raise Skip('封面轨')
+        if v.disposition & av.stream.Disposition.attached_pic:raise Skip(tr('封面轨'))
         frame=next(f.decode(video=0),None)
-        if frame is None or frame.pts is None:raise Skip('无法确定原片起点')
+        if frame is None or frame.pts is None:raise Skip(tr('无法确定原片起点'))
         base=frame.pts*frame.time_base
         dur=picture_duration(f,v,float(base))
-        if dur<=0:raise Skip('无法确定原片时长')
-        if requested>=dur:raise Skip('开始时间已超出视频时长 '+clock(dur))
-        if ending is not None and ending>dur+.05:raise Skip('结束时间超出视频时长 '+clock(dur)+'，可留空到片尾')
-        if not v.average_rate:raise Skip('无法确定帧率')
+        if dur<=0:raise Skip(tr('无法确定原片时长'))
+        if requested>=dur:raise Skip(tr('开始时间已超出视频时长 ')+clock(dur))
+        if ending is not None and ending>dur+.05:raise Skip(tr('结束时间超出视频时长 ')+clock(dur)+tr('，可留空到片尾'))
+        if not v.average_rate:raise Skip(tr('无法确定帧率'))
         step=1/v.average_rate
         begin=base+Fraction(str(requested))
         limit=base+Fraction(str(min(ending,dur) if ending is not None else dur))
         send(media=f'{v.name}  {v.width}×{v.height}',original_seconds=round(dur,3),source_size=src.stat().st_size)
-    progress('定位剪辑起点')
+    progress(tr('定位剪辑起点'))
     with av.open(str(src)) as f:
         v=f.streams.video[0]
         seek(f,v,float(begin))
@@ -756,7 +758,7 @@ def cut_plan(src,trim,compressed):
         if compressed:
             for fr in f.decode(v):
                 check()
-                if fr.pts is None:raise Skip('剪辑起点时间戳缺失')
+                if fr.pts is None:raise Skip(tr('剪辑起点时间戳缺失'))
                 t=fr.pts*fr.time_base
                 if t>=begin:
                     start=t
@@ -778,8 +780,8 @@ def cut_plan(src,trim,compressed):
                 start=t
                 if t>=begin or mode!='before':break
         if start is None or start>=limit:
-            raise Skip('区间内无可用起始帧，请调整起点或关键帧选项')
-    progress('核对剪辑终点')
+            raise Skip(tr('区间内无可用起始帧，请调整起点或关键帧选项'))
+    progress(tr('核对剪辑终点'))
     last=None
     with av.open(str(src)) as f:
         v=f.streams.video[0]
@@ -787,7 +789,7 @@ def cut_plan(src,trim,compressed):
         if compressed:
             for fr in f.decode(v):
                 check()
-                if fr.pts is None:raise Skip('剪辑终点时间戳缺失')
+                if fr.pts is None:raise Skip(tr('剪辑终点时间戳缺失'))
                 t=fr.pts*fr.time_base
                 if t>=limit:break
                 if t>=start:last=t+(fr.duration*fr.time_base if fr.duration else step)
@@ -801,13 +803,13 @@ def cut_plan(src,trim,compressed):
                 end=t+(p.duration*p.time_base if p.duration else step)
                 if t>=limit or (ending is not None and end>limit+Fraction(1,2000)):break
                 if t>=start:last=max(last or end,end)
-    if last is None or last<=start:raise Skip('区间过短，没有可保留的完整画面')
-    if not compressed and (start>begin+Fraction(1,10**9) or last<=begin) and mode=='before':raise Skip('剪点无法覆盖指定范围')
+    if last is None or last<=start:raise Skip(tr('区间过短，没有可保留的完整画面'))
+    if not compressed and (start>begin+Fraction(1,10**9) or last<=begin) and mode=='before':raise Skip(tr('剪点无法覆盖指定范围'))
     if not compressed and mode=='exact' and ending is not None and abs(last-limit)>Fraction(1,2000):
-        raise Skip('终点无法精确直拷，可改用关键帧对齐')
+        raise Skip(tr('终点无法精确直拷，可改用关键帧对齐'))
     a,b=clock(start-base),clock(last-base)
     send(cut_start=a,cut_end=b,seconds=round(float(last-start),3),cut_range=a+' → '+b)
-    return start,last,' [剪辑 '+a.replace(':','-')+'_'+b.replace(':','-')+']'
+    return start,last,tr(' [剪辑 ')+a.replace(':','-')+'_'+b.replace(':','-')+']'
 
 def packet_signature():
     return [hashlib.sha256(),0,None,None]
@@ -820,24 +822,24 @@ def add_packet(sig,p):
     sig[3]=stamp(p)
 
 def verify_copy(src,out,expected,start,stop,chapters):
-    progress('核对原始音视频数据与时间戳')
+    progress(tr('核对原始音视频数据与时间戳'))
     with av.open(str(src)) as a,av.open(str(out)) as b:
         if [(s.type,s.name) for s in a.streams]!=[(s.type,s.name) for s in b.streams]:
-            raise Skip('剪辑后轨道或编码不符')
+            raise Skip(tr('剪辑后轨道或编码不符'))
         vin,vout=a.streams.video[0],b.streams.video[0]
-        check_geometry(vin,vout,'剪辑')
+        check_geometry(vin,vout,tr('剪辑'))
         first=next(b.decode(video=0),None)
-        if first is None or first.time is None or first.is_corrupt:raise Skip('剪辑首帧无法独立解码')
+        if first is None or first.time is None or first.is_corrupt:raise Skip(tr('剪辑首帧无法独立解码'))
         seek(a,vin,float(start))
         ref=next((x for x in a.decode(vin) if x.pts is not None and x.pts*x.time_base>=start),None)
         if ref is None or ref.pts*ref.time_base!=start or ref.rotation!=first.rotation:
-            raise Skip('首帧位置或旋转信息不符')
-        if len(b.chapters())!=len(chapters):raise Skip('剪辑后章节数量变化')
+            raise Skip(tr('首帧位置或旋转信息不符'))
+        if len(b.chapters())!=len(chapters):raise Skip(tr('剪辑后章节数量变化'))
         for x,y in zip(chapters,b.chapters()):
             if any(abs(float(chapter_time(x,k)-chapter_time(y,k))+first.time)>.005 for k in ('start','end')):
-                raise Skip('剪辑章节时间不符')
+                raise Skip(tr('剪辑章节时间不符'))
         if vout.duration and abs(float(vout.duration*vout.time_base-(stop-start)))>.1:
-            raise Skip('剪辑后视频时长不符')
+            raise Skip(tr('剪辑后视频时长不符'))
         shift=first.time-float(start)
     with av.open(str(out)) as b:
         actual=[packet_signature() for s in b.streams]
@@ -845,21 +847,21 @@ def verify_copy(src,out,expected,start,stop,chapters):
             check()
             if p.size:add_packet(actual[p.stream.index],p)
         for s,x,y in zip(b.streams,expected,actual):
-            if s.type in ('audio','video') and not x[1]:raise Skip('所选区间内音视频轨道为空')
-            if x[1]!=y[1] or x[0].digest()!=y[0].digest():raise Skip(f'轨道 {s.index} 数据包发生变化，未保存')
+            if s.type in ('audio','video') and not x[1]:raise Skip(tr('所选区间内音视频轨道为空'))
+            if x[1]!=y[1] or x[0].digest()!=y[0].digest():raise Skip(tr('轨道 {0} 数据包发生变化，未保存', s.index))
             if x[1] and any(abs(float(y[i]-x[i])-shift)>.005 for i in (2,3)):
-                raise Skip(f'轨道 {s.index} 时间差变化超过 5 ms，未保存')
+                raise Skip(tr('轨道 {0} 时间差变化超过 5 ms，未保存', s.index))
 
 def copy_clip(src,root,trim,number,preview):
     original=src.stat()
-    send(size=original.st_size,encoder='原码流直拷')
+    send(size=original.st_size,encoder=tr('原码流直拷'))
     start,stop,suffix=cut_plan(src,trim,False)
     if src.suffix.lower() not in ('.mp4','.mov','.m4v','.mkv','.webm','.ts','.mts','.m2ts'):
-        raise Skip('无损剪辑暂不支持该封装')
+        raise Skip(tr('无损剪辑暂不支持该封装'))
     ext=src.suffix.lower()
     dest=root/(src.stem+suffix+ext)
     send(container=ext[1:].upper(),planned=str(dest))
-    if preview:return '已检查 · 未写出视频'
+    if preview:return tr('已检查 · 未写出视频')
     root.mkdir(parents=True,exist_ok=True)
     dest=available(dest,number)
     send(planned=str(dest))
@@ -887,9 +889,9 @@ def copy_clip(src,root,trim,number,preview):
                 if p.stream.type=='video':
                     if ts>stop+2:break
                     if ts<start or ts>=stop:continue
-                    if not expected[i][1] and (not p.is_keyframe or ts!=start):raise Skip('起始关键帧不可用')
+                    if not expected[i][1] and (not p.is_keyframe or ts!=start):raise Skip(tr('起始关键帧不可用'))
                     if time.monotonic()>tick:
-                        progress(f'无损剪辑  {float((ts-start)/(stop-start))*100:.1f}%')
+                        progress(tr('无损剪辑  {0:.1f}%', float((ts - start) / (stop - start)) * 100))
                         tick=time.monotonic()+.5
                 elif not trim_aux(p,start,stop):continue
                 add_packet(expected[i],p)
@@ -900,16 +902,16 @@ def copy_clip(src,root,trim,number,preview):
                 o.mux(p)
         verify_copy(src,out,expected,start,stop,chapters)
         check()
-        if src.stat().st_mtime_ns!=original.st_mtime_ns or src.stat().st_size!=original.st_size:raise Skip('源文件已变动')
-        if dest.exists():raise Skip('已有输出，未覆盖')
+        if src.stat().st_mtime_ns!=original.st_mtime_ns or src.stat().st_size!=original.st_size:raise Skip(tr('源文件已变动'))
+        if dest.exists():raise Skip(tr('已有输出，未覆盖'))
         out.rename(dest)
         send(result=str(dest),actual=dest.stat().st_size,copy_verified=True)
-        return '已剪辑 · 原码流一致'
+        return tr('已剪辑 · 原码流一致')
 # Compare compressed size against data in the selected interval, not the entire source.
 def cut_params(src,trim,info):
     start,stop,suffix=cut_plan(src,trim,True)
     size=audio=0
-    progress('统计选段大小')
+    progress(tr('统计选段大小'))
     with av.open(str(src)) as f:
         v=f.streams.video[0]
         cut_seek(f,v,start)
@@ -924,35 +926,35 @@ def cut_params(src,trim,info):
             size+=p.size
             if p.stream.type=='audio':audio+=p.size
     dur=float(stop-start)
-    if size<=0:raise Skip('选段没有有效数据')
+    if size<=0:raise Skip(tr('选段没有有效数据'))
     send(video_start=round(float(start),6),timeline_shift=round(float(-start),6),size=size)
     return (dur,float(start),round(audio*8/dur),info[3],info[4],start),suffix,size,(start,stop)
 
 def review_clip(src,out,counts,info,cut):
     started=time.perf_counter()
-    progress('复核选段帧数、音轨与画质')
+    progress(tr('复核选段帧数、音轨与画质'))
     try:
         with av.open(str(src)) as a,av.open(str(out)) as b:
             if len(b.streams.video)!=1 or b.streams.video[0].name not in ('av1','libdav1d','libaom-av1','hevc'):
-                raise Skip('剪辑视频编码不符')
+                raise Skip(tr('剪辑视频编码不符'))
             tracks=lambda f:sorted((s.type,s.name) for s in f.streams if s.type!='video')
-            if tracks(a)!=tracks(b):raise Skip('剪辑轨道不符')
+            if tracks(a)!=tracks(b):raise Skip(tr('剪辑轨道不符'))
             first=next(b.decode(video=0),None)
-            if first is None or first.time is None or abs(first.time)>.15:raise Skip('剪辑视频起点异常')
+            if first is None or first.time is None or abs(first.time)>.15:raise Skip(tr('剪辑视频起点异常'))
             expected=trim_chapters(a.chapters(),*cut)
-            if len(b.chapters())!=len(expected):raise Skip('剪辑章节数不符')
+            if len(b.chapters())!=len(expected):raise Skip(tr('剪辑章节数不符'))
             for x,y in zip(expected,b.chapters()):
                 if any(abs(float(chapter_time(x,k)-chapter_time(y,k))+first.time)>.005 for k in ('start','end')):
-                    raise Skip('剪辑章节时间不符')
+                    raise Skip(tr('剪辑章节时间不符'))
             send(out_video_start=round(first.time,6))
             offset=first.time-info[1]
         verify_sync(out,counts[2],info[1],offset)
         seg=info[1],info[0]
         value=compare(src,out,info,segment=seg,expected_aux=counts[1])
         if ff:value=vmaf(src,out,info,segment=seg)
-        send(score_origin='选段抽帧均分')
+        send(score_origin=tr('选段抽帧均分'))
         return value
-    finally:send(review_done='选段全检',review_seconds=round(time.perf_counter()-started,3))
+    finally:send(review_done=tr('选段全检'),review_seconds=round(time.perf_counter()-started,3))
 
 # One timeline per input. Keep the original packet order inside every cut.
 def ranges_text(ranges):
@@ -961,9 +963,9 @@ def ranges_text(ranges):
 def validate_ranges(ranges):
     for i,(a,b,*_) in enumerate(ranges):
         if not 0<=a<36000001 or b is not None and not a<b<36000001:
-            raise Skip(f'第 {i+1} 段的起止时间无效')
+            raise Skip(tr('第 {0} 段的起止时间无效', i + 1))
         if i and (ranges[i-1][1] is None or a<ranges[i-1][1]):
-            raise Skip(f'第 {i+1} 段与前段重叠或顺序不对，请按时间先后排列')
+            raise Skip(tr('第 {0} 段与前段重叠或顺序不对，请按时间先后排列', i + 1))
 
 def multi_plan(src,trims,compress):
     global send
@@ -971,7 +973,7 @@ def multi_plan(src,trims,compress):
     outer=send
     with av.open(str(src)) as f:
         frame=next(f.decode(video=0),None)
-        if frame is None or frame.pts is None:raise Skip('无法定位原片起点')
+        if frame is None or frame.pts is None:raise Skip(tr('无法定位原片起点'))
         base=frame.pts*frame.time_base
         v=f.streams.video[0]
         send(media=f'{v.name}  {v.width}×{v.height}',original_seconds=round(picture_duration(f,v,float(base)),3),
@@ -981,46 +983,46 @@ def multi_plan(src,trims,compress):
         send=lambda **kw:None
         for i,trim in enumerate(trims,1):
             check()
-            outer(state=f'定位第 {i}/{len(trims)} 段')
+            outer(state=tr('定位第 {0}/{1} 段', i, len(trims)))
             try:a,b,_=cut_plan(src,trim,compress)
-            except Skip as err:raise Skip(f'第 {i} 段 · {err}') from err
+            except Skip as err:raise Skip(tr('第 {0} 段 · {1}', i, err)) from err
             if result and a<result[-1][1]:
-                raise Skip(f'第 {i} 段对齐后与前一段重叠，请调整剪点或向后找关键帧')
+                raise Skip(tr('第 {0} 段对齐后与前一段重叠，请调整剪点或向后找关键帧', i))
             result.append((a,b))
     finally:send=outer
     length=sum(b-a for a,b in result)
     send(cut_range=ranges_text([(a-base,b-base) for a,b in result]),seconds=round(float(length),3),
-         cut_start=f'{len(result)} 段',cut_end=clock(length),segments=len(result))
+         cut_start=tr('{0} 段', len(result)),cut_end=clock(length),segments=len(result))
     return result
 
 def join_verify(out,template,signatures,chapters,total,starts):
-    progress('核对拼接处的画面、音轨与数据包')
+    progress(tr('核对拼接处的画面、音轨与数据包'))
     with av.open(str(template)) as src,av.open(str(out)) as dst:
         if [(s.type,s.name) for s in src.streams]!=[(s.type,s.name) for s in dst.streams]:
-            raise Skip('拼接后轨道不符')
+            raise Skip(tr('拼接后轨道不符'))
         v=dst.streams.video[0]
-        check_geometry(src.streams.video[0],v,'拼接后')
+        check_geometry(src.streams.video[0],v,tr('拼接后'))
         first=next(dst.decode(video=0),None)
-        if first is None or first.pts is None:raise Skip('无法解码拼接结果')
+        if first is None or first.pts is None:raise Skip(tr('无法解码拼接结果'))
         shift=first.pts*first.time_base
-        if abs(picture_duration(dst,v,float(shift))-float(total))>.12:raise Skip('拼接后总时长不符')
-        if len(dst.chapters())!=len(chapters):raise Skip('拼接后章节数量不符')
+        if abs(picture_duration(dst,v,float(shift))-float(total))>.12:raise Skip(tr('拼接后总时长不符'))
+        if len(dst.chapters())!=len(chapters):raise Skip(tr('拼接后章节数量不符'))
         for x,y in zip(chapters,dst.chapters()):
             if any(abs(chapter_time(x,k)+shift-chapter_time(y,k))>.005 for k in ('start','end')):
-                raise Skip('拼接后章节位置不符')
+                raise Skip(tr('拼接后章节位置不符'))
         for i,(t,path,source_time) in enumerate(starts):
             check()
             if i:
                 seek(dst,v,float(t+shift))
                 first=next((f for f in dst.decode(v) if f.time is not None and f.time>=float(t+shift)-.005),None)
             if first is None or first.is_corrupt or abs(first.time-float(t+shift))>.005:
-                raise Skip(f'第 {i+1} 段起点解码异常')
+                raise Skip(tr('第 {0} 段起点解码异常', i + 1))
             with av.open(str(path)) as orig:
                 vin=orig.streams.video[0]
                 seek(orig,vin,float(source_time))
                 ref=next((f for f in orig.decode(vin) if f.pts is not None and f.pts*f.time_base>=source_time),None)
                 if ref is None or ref.rotation!=first.rotation or ref.to_image().tobytes()!=first.to_image().tobytes():
-                    raise Skip(f'第 {i+1} 段接缝首帧不符')
+                    raise Skip(tr('第 {0} 段接缝首帧不符', i + 1))
     # Verify the payload, count and first/last timestamps separately for every track of every part.
     with av.open(str(out)) as dst:
         pending=[[x[j] for x in signatures if x[j][1]] for j in range(len(dst.streams))]
@@ -1030,23 +1032,23 @@ def join_verify(out,template,signatures,chapters,total,starts):
             check()
             if not p.size:continue
             j=p.stream.index
-            if at[j]>=len(pending[j]):raise Skip('拼接后出现额外数据包')
+            if at[j]>=len(pending[j]):raise Skip(tr('拼接后出现额外数据包'))
             expected=pending[j][at[j]]
             got=current[j]
             add_packet(got,p)
             if got[1]==expected[1]:
-                if expected[0].digest()!=got[0].digest():raise Skip(f'拼接轨道 {j} 的数据发生变化')
+                if expected[0].digest()!=got[0].digest():raise Skip(tr('拼接轨道 {0} 的数据发生变化', j))
                 if any(abs(got[k]-expected[k]-shift)>.005 for k in (2,3)):
-                    raise Skip(f'拼接轨道 {j} 的相对时间变化超过 5 ms')
+                    raise Skip(tr('拼接轨道 {0} 的相对时间变化超过 5 ms', j))
                 current[j]=packet_signature()
                 at[j]+=1
-        if any(n!=len(items) for n,items in zip(at,pending)):raise Skip('拼接后存在缺失的数据包')
+        if any(n!=len(items) for n,items in zip(at,pending)):raise Skip(tr('拼接后存在缺失的数据包'))
 
 def stitch(parts,out,encoded):
     # parts = (input path, first presentation time, duration). All come from one original.
     fmt={'.mkv':'matroska','.webm':'webm','.mov':'mov','.mp4':'mp4','.m4v':'mp4',
          '.ts':'mpegts','.mts':'mpegts','.m2ts':'mpegts'}.get(out.suffix.lower())
-    if not fmt:raise Skip('该封装暂不支持多段拼接')
+    if not fmt:raise Skip(tr('该封装暂不支持多段拼接'))
     chapters=[]
     offset=Fraction()
     starts=[]
@@ -1069,7 +1071,7 @@ def stitch(parts,out,encoded):
         if chapters:dest.set_chapters(chapters)
         for index,((path,start,length),(offset,_,_)) in enumerate(zip(parts,starts),1):
             check()
-            progress(f'拼接第 {index}/{len(parts)} 段')
+            progress(tr('拼接第 {0}/{1} 段', index, len(parts)))
             stop=start+length
             sig=[packet_signature() for s in tracks]
             signatures.append(sig)
@@ -1077,7 +1079,7 @@ def stitch(parts,out,encoded):
                 v=f.streams.video[0]
                 if encoded:
                     if [(s.type,s.name,s.codec_context.extradata) for s in f.streams]!=[(s.type,s.name,s.codec_context.extradata) for s in template.streams]:
-                        raise Skip('分段编码参数不兼容，请分别导出')
+                        raise Skip(tr('分段编码参数不兼容，请分别导出'))
                 else:cut_seek(f,v,start)
                 for p in f.demux():
                     check()
@@ -1088,7 +1090,7 @@ def stitch(parts,out,encoded):
                         if not encoded and ts>stop+2:break
                         if not encoded and not start<=ts<stop:continue
                         if not sig[j][1] and (not p.is_keyframe or abs(ts-start)>.001):
-                            raise Skip(f'第 {index} 段缺少起始关键帧')
+                            raise Skip(tr('第 {0} 段缺少起始关键帧', index))
                     elif not encoded and not trim_aux(p,start,stop):continue
                     delta=round((offset-start)/p.time_base)
                     if p.pts is not None:p.pts+=delta
@@ -1096,20 +1098,20 @@ def stitch(parts,out,encoded):
                     add_packet(sig[j],p)
                     p.stream=tracks[j]
                     dest.mux(p)
-                if not sig[v.index][1]:raise Skip(f'第 {index} 段没有视频画面')
+                if not sig[v.index][1]:raise Skip(tr('第 {0} 段没有视频画面', index))
     join_verify(out,parts[0][0],signatures,chapters,total,starts)
 
 def joined_job(src,folder,trims,job):
     global send
     original=src.stat()
     compressed=job.get('compress',True)
-    send(operation='多段剪辑并压缩' if compressed else '多段无损剪辑',size=original.st_size,
-         encoder=codec if compressed else '原码流直拷',requested=ranges_text(trims))
+    send(operation=tr('多段剪辑并压缩') if compressed else tr('多段无损剪辑'),size=original.st_size,
+         encoder=codec if compressed else tr('原码流直拷'),requested=ranges_text(trims))
     ranges=multi_plan(src,trims,compressed)
-    name=src.with_name(src.stem+f' [合并 {len(ranges)} 段]'+src.suffix)
+    name=src.with_name(src.stem+tr(' [合并 {0} 段]', len(ranges))+src.suffix)
     dest=output_path(name,folder,codec,container_for(src,job.get('container','auto')),job.get('naming','codec')) if compressed else folder/name.name
     send(container=dest.suffix[1:].upper(),planned=str(dest))
-    if job['trial']:return '已检查 · 未写出视频'
+    if job['trial']:return tr('已检查 · 未写出视频')
     dest=available(dest,job.get('number',False))
     folder.mkdir(parents=True,exist_ok=True)
     send(planned=str(dest))
@@ -1126,12 +1128,12 @@ def joined_job(src,folder,trims,job):
             row={}
             def note(**event):
                 row.update(event)
-                if 'state' in event:outer(state=f'第 {i}/{len(trims)} 段 · '+event['state'])
+                if 'state' in event:outer(state=tr('第 {0}/{1} 段 · ', i, len(trims))+event['state'])
             send=note
             try:
                 handle(src,tmp/str(i),False,job['target'],job['minimum'],job.get('cap',44),True,
                        job.get('container','auto'),'plain',False,'strict',trim,partial=True)
-            except Skip as exc:raise Skip(f'第 {i} 段 · {exc}') from exc
+            except Skip as exc:raise Skip(tr('第 {0} 段 · {1}', i, exc)) from exc
             finally:send=outer
             path=Path(row['result'])
             with av.open(str(path)) as part:
@@ -1141,9 +1143,9 @@ def joined_job(src,folder,trims,job):
         if rows:
             size=sum(x['size'] for x in rows)
             send(size=size,score=min(x['score'] for x in rows),metric='VMAF' if ff else 'SSIM',target=job['target'],
-                 cq='分段',score_origin='各段成片最低均分',part_scores=' | '.join(
-                   f"第 {j} 段  {x['cq']}  ·  {x['score']:.5f}" for j,x in enumerate(rows,1)))
-            if shutil.disk_usage(tmp).free<sum(x['actual'] for x in rows)+32*1024**2:raise Skip('拼接可用空间不足')
+                 cq=tr('分段'),score_origin=tr('各段成片最低均分'),part_scores=' | '.join(
+                   tr('第 {0} 段  {1}  ·  {2:.5f}', j, x['cq'], x['score']) for j,x in enumerate(rows,1)))
+            if shutil.disk_usage(tmp).free<sum(x['actual'] for x in rows)+32*1024**2:raise Skip(tr('拼接可用空间不足'))
         out=tmp/('merged'+dest.suffix)
         stitch(parts,out,compressed)
         actual=out.stat().st_size
@@ -1151,13 +1153,13 @@ def joined_job(src,folder,trims,job):
         if rows:
             gain=100*(1-actual/size)
             send(gain=round(gain,1),encode_seconds=round(time.monotonic()-started,2))
-            if actual>=size or gain<job['minimum']:raise Skip('合并后实际节省不足')
+            if actual>=size or gain<job['minimum']:raise Skip(tr('合并后实际节省不足'))
         check()
-        if src.stat().st_mtime_ns!=original.st_mtime_ns or src.stat().st_size!=original.st_size:raise Skip('源文件已变动')
-        if dest.exists():raise Skip('已有同名文件，未覆盖')
+        if src.stat().st_mtime_ns!=original.st_mtime_ns or src.stat().st_size!=original.st_size:raise Skip(tr('源文件已变动'))
+        if dest.exists():raise Skip(tr('已有同名文件，未覆盖'))
         out.rename(dest)
         send(result=str(dest),copy_verified=not compressed)
-        return f'已合并 {len(parts)} 段'+(' · 原码流一致' if not compressed else ' · 已复核')
+        return tr('已合并 {0} 段', len(parts))+(tr(' · 原码流一致') if not compressed else tr(' · 已复核'))
 
 def scan(paths,root):
     seen=set()
@@ -1166,14 +1168,14 @@ def scan(paths,root):
             def onerror(e): send(warning=str(e))
             for base,dirs,names in os.walk(p,onerror=onerror):
                 check()
-                dirs[:]=[n for n in dirs if n not in ('ClearFrame_Output','试压样片') and not n.startswith('.cf-')
+                dirs[:]=[n for n in dirs if n not in ('ClearFrame_Output','试压样片','ClearFrame_Samples') and not n.startswith('.cf-')
                          and not (Path(base)/n).is_symlink() and (Path(base)/n).resolve()!=root
                          and not getattr(os.path,'isjunction',lambda p:False)(Path(base)/n)]
                 for name in names:
                     f=Path(base)/name
-                    if re.search(r'\[合并 \d+ 段\](?: \(\d+\))?\.[a-zA-Z0-9]+$',name):continue
-                    if re.search(r'\[剪辑 [\d.-]+_[\d.-]+\](?: \(\d+\))?\.[a-zA-Z0-9]+$',name):continue
-                    if re.search(r'(?i)(?:\[(?:av1|h\.265)(?:-qsv|-nvenc)?\](?: \(\d+\))?|\.处理中| - 样片\d+ - [\d.]+s I?CQ\d+)\.(?:mp4|mkv)$',name): continue
+                    if re.search(r'\[(?:合并 \d+ 段|Joined \d+)\](?: \(\d+\))?\.[a-zA-Z0-9]+$',name):continue
+                    if re.search(r'\[(?:剪辑|Clip) [\d.-]+_[\d.-]+\](?: \(\d+\))?\.[a-zA-Z0-9]+$',name):continue
+                    if re.search(r'(?i)(?:\[(?:av1|h\.265)(?:-qsv|-nvenc)?\](?: \(\d+\))?|\.(?:处理中|processing)| - (?:样片|Sample )\d+ - [\d.]+s I?CQ\d+)\.(?:mp4|mkv)$',name): continue
                     if f.suffix.lower() in EXT and not f.is_symlink() and not name.lower().endswith(('.cf-av1.mkv','.cf-hevc.mkv','.cf-av1-qsv.mkv','.cf-hevc-qsv.mkv','.cf-av1-nvenc.mkv','.cf-hevc-nvenc.mkv')) and f not in seen:
                         seen.add(f)
                         yield f,root/p.name/f.parent.relative_to(p)
@@ -1183,6 +1185,7 @@ def scan(paths,root):
 
 def main(job):
     global codec,cancel,ff,send
+    i18n.set_language(job.get('language','zh'))
     codec=job['codec']
     cancel=Path(job['cancel'])
     ff=job.get('ff')
@@ -1190,24 +1193,24 @@ def main(job):
     root=Path(job['root']).resolve()
     paths=[Path(x).resolve() for x in job['paths']]
     if any(p.is_dir() and (root==p or root in p.parents) for p in paths):
-        raise ValueError('请将输出设为独立子目录或其他位置')
+        raise ValueError(tr('请将输出设为独立子目录或其他位置'))
     root.mkdir(parents=True,exist_ok=True)
     compress=job.get('compress',True)
     trim=job.get('trim')
     trims=job.get('trims') or ([trim] if trim else [])
     joined=len(trims)>1 and job.get('join',True) and not (compress and job['trial'])
-    if not compress and not trims:raise ValueError('请选择压缩或剪辑')
+    if not compress and not trims:raise ValueError(tr('请选择压缩或剪辑'))
     for start,end,mode in trims:
         if not 0<=start<36000001 or (end is not None and not start<end<36000001) or mode not in ('before','after','exact'):
-            raise ValueError('无效的剪辑范围')
+            raise ValueError(tr('无效的剪辑范围'))
     try:
         if compress:test(codec)
     except Exception as exc:
-        raise RuntimeError(f'{codec} 无法启动。请检查显卡驱动或切换编码设备。{exc}') from exc
-    send(state='扫描文件夹…')
+        raise RuntimeError(tr('{0} 无法启动。请检查显卡驱动或切换编码设备。{1}', codec, exc)) from exc
+    send(state=tr('扫描文件夹…'))
     files=list(scan(paths,root))
-    if not files: raise ValueError('没有找到支持的视频')
-    report=root/(time.strftime('报告_%Y%m%d_%H%M%S_')+uuid.uuid4().hex[:5]+'.csv')
+    if not files: raise ValueError(tr('没有找到支持的视频'))
+    report=root/(time.strftime(tr('报告_%Y%m%d_%H%M%S_'))+uuid.uuid4().hex[:5]+'.csv')
     tasks=[(src,folder,part,k) for src,folder in files
            for k,part in enumerate([None] if joined else (trims or [None]),1)]
     send(total=len(tasks),report=str(report))
@@ -1215,36 +1218,41 @@ def main(job):
     keys='file media seconds mbps size metric target cq score estimated actual gain state result encoder cap audio_kbps samples history encode_seconds container planned trial_score review_mode review_done review_seconds score_origin review_samples review_reason sar dar out_sar out_dar video_start timeline_shift out_video_start sync_result sync_error_ms operation requested cut_start cut_end original_seconds source_size copy_verified cut_range part_scores segment_index'.split()
     with report.open('x',encoding='utf-8-sig',newline='') as stream:
         writer=csv.writer(stream)
-        writer.writerow('源文件 编码与分辨率 秒 Mbps 原片或选段字节 指标 目标 CQ或ICQ 得分 估算字节 成片字节 节省百分比 状态 输出 目标编码 参数上限 音频kbps 样本数 试压明细 整片转码秒数 封装 目标成片 试压最低分 复核模式 执行方式 复核秒数 得分来源 抽查片段 升级原因 原片SAR 原片DAR 成片SAR 成片DAR 原视频起点秒 统一平移秒 成片视频起点秒 原轨道相对视频起点 首尾最大变化毫秒 操作 指定区间 实际起点 实际终点 原片时长 原文件字节 码流一致 实际区间 分段档位和得分 片段序号'.split())
+        writer.writerow(tr('源文件 编码与分辨率 秒 Mbps 原片或选段字节 指标 目标 CQ或ICQ 得分 估算字节 成片字节 节省百分比 状态 输出 目标编码 参数上限 音频kbps 样本数 试压明细 整片转码秒数 封装 目标成片 试压最低分 复核模式 执行方式 复核秒数 得分来源 抽查片段 升级原因 原片SAR 原片DAR 成片SAR 成片DAR 原视频起点秒 统一平移秒 成片视频起点秒 原轨道相对视频起点 首尾最大变化毫秒 操作 指定区间 实际起点 实际终点 原片时长 原文件字节 码流一致 实际区间 分段档位和得分 片段序号').split())
         for index,(src,folder,trim,k) in enumerate(tasks,1):
             check()
             row={}
+            outcome='completed' if compress or not job['trial'] else 'checked'
             def record(**values):
                 row.update(values)
                 emit(**values)
             send=record
             review=job.get('review','standard')
-            send(file=str(src),index=index,segment_index=(f'{k}/{len(trims)}' if not joined and len(trims)>1 else ''))
+            send(file=str(src),index=index,stream_copy=not compress,fast_review=compress and not trims and review=='fast',segment_index=(f'{k}/{len(trims)}' if not joined and len(trims)>1 else ''))
             try:
                 if joined:state=joined_job(src,folder,trims,job)
                 elif compress:
-                    send(review_mode='仅试压' if job['trial'] else ('选段全检' if trim else REVIEWS[review]),
-                         metric='VMAF' if ff else 'SSIM',target=target,operation='剪辑并压缩' if trim else '压缩')
+                    send(review_mode=tr('仅试压') if job['trial'] else (tr('选段全检') if trim else tr(REVIEWS[review])),
+                         metric='VMAF' if ff else 'SSIM',target=target,operation=tr('剪辑并压缩') if trim else tr('压缩'))
                     state=handle(src,folder,job['trial'],target,job['minimum'],job.get('cap',44),job.get('force',False),
                                  job.get('container','auto'),job.get('naming','codec'),job.get('number',False),review,trim)
                 else:
                     state=copy_clip(src,folder,trim,job.get('number',False),job['trial'])
-            except Skip as e: state='跳过 · '+str(e)
+            except Skip as e:
+                outcome='skipped'
+                state=tr('跳过 · ')+str(e)
             except Stop:
-                send(state='已停止')
+                send(state=tr('已停止'))
                 raise
-            except Exception as e: state='失败 · '+str(e)[:400]
+            except Exception as e:
+                outcome='failed'
+                state=tr('失败 · ')+str(e)[:400]
             finally: send=emit
             row['state']=state.replace('\n',' ')
             def safe(v): return "'"+v if isinstance(v,str) and v.lstrip().startswith(('=','+','-','@')) else v
             writer.writerow([safe(row.get(k,'')) for k in keys])
             stream.flush()
-            send(state=row['state'],done=True)
+            send(state=row['state'],outcome=outcome,done=True)
     send(finish=True)
 
 if __name__=='__main__':
