@@ -1,64 +1,74 @@
 # ClearFrame
 
-Windows 本地视频压缩与多段剪辑工具。先用短样片估算体积和画质，再决定是否值得压缩整部视频。只想去掉片头或保留其中几段时，可以直接复制原始音视频数据。
+**English** · [简体中文](README.zh-CN.md)
 
-**Windows 10 / 11 x64** · Python 3.12 / 3.13 · PyAV · Tkinter · [MITNC-1.1](LICENSE)
+ClearFrame is a Windows desktop app for compressing and trimming videos locally. Test a short sample to see how much space you could save, or keep several scenes and join them without re-encoding.
 
-## 选择处理方式
+**Windows 10 / 11 x64** · Python 3.12 / 3.13 · NVIDIA NVENC · Intel QSV · [MITNC-1.1](LICENSE)
 
-| 你的目标 | 压缩视频 | 剪辑视频 | 导出结果 |
+[Download ZIP](https://github.com/hwd9053/ClearFrame/archive/refs/heads/main.zip) · [Quick start](#quick-start) · [Trim multiple clips](#trim-multiple-clips)
+
+## Choose a mode
+
+The app interface is in Simplified Chinese. The two checkboxes control compression and trimming independently.
+
+| Goal | Compress (压缩视频) | Trim (剪辑视频) | Result |
 | --- | :---: | :---: | --- |
-| 给一批视频节省空间 | ✓ | — | 通过体积和画质筛选的副本 |
-| 保留原画质，剪出几段 | — | ✓ | 按关键帧对齐，合并或分别导出 |
-| 指定画面帧再压缩 | ✓ | ✓ | 硬件重编码所选范围，复制兼容的音轨 |
+| Save space on a batch of videos | ✓ | — | Keep copies that meet your quality and size targets. |
+| Keep selected scenes at original quality | — | ✓ | Copy the original streams at keyframe boundaries. Join clips or export them separately. |
+| Cut at specific frames and compress | ✓ | ✓ | Re-encode the selected video frames and copy compatible audio tracks. |
 
-## 快速开始
+Trimming alone needs no hardware encoder. Compression requires a GPU and driver that support AV1 or H.265 (HEVC) encoding through NVIDIA NVENC or Intel Quick Sync Video (QSV). ClearFrame does not offer CPU encoding.
 
-1. 安装 [Python for Windows](https://www.python.org/downloads/windows/) 64 位 3.12 或 3.13，保留 Tk、pip 和 Python 启动器。
-2. 下载仓库 ZIP 并完整解压到可写目录，或使用 Git 克隆仓库。
-3. 首次双击 **Install.cmd**。它会创建本地虚拟环境，联网安装 PyAV 和 Pillow，然后启动界面。以后双击 **Start.cmd**。
-4. 添加文件或文件夹。建议先选一个小文件试用，确认输出目录及播放效果后再批量处理。
+## Quick start
 
-只剪辑无需硬件编码器。压缩需要支持所选 AV1 或 H.265 编码的 NVIDIA NVENC 或 Intel QSV 设备及驱动。程序不提供 CPU 转码。视频在本机处理。
+1. Install 64-bit [Python for Windows](https://www.python.org/downloads/windows/) 3.12 or 3.13 with Tk, pip and the Python launcher.
+2. [Download the ZIP](https://github.com/hwd9053/ClearFrame/archive/refs/heads/main.zip) and extract it to a writable folder, or clone the repository.
+3. Double-click **Install.cmd**. It creates a virtual environment, downloads PyAV and Pillow, and opens ClearFrame. Use **Start.cmd** on subsequent runs.
+4. Click **添加视频** (Add videos) or **添加文件夹** (Add folder). Try one short video first and check the output before starting a batch.
 
-## 多段剪辑示例
+ClearFrame leaves the originals untouched. It saves results in `ClearFrame_Output` by default and skips existing filenames unless you change that setting.
 
-勾选“剪辑视频”，双击待处理文件打开预览。若要无损剪辑，取消“压缩视频”。
+## Trim multiple clips
 
-- 第一段填 `01:00` 到 `03:00`。点“＋ 添加下一段”，第二段填 `06:00` 到 `09:00`。
-- 在右侧选择“合并为一个视频”或“分别导出”。点“连续预览”查看两段，确认黄色标出的实际剪点和总时长。
-- 点“应用剪点”回到主窗口，再检查剪点或导出。批量任务中的每个视频独立使用同一组时间。
+To keep minutes **1–3** and **6–9** of one video without re-encoding, follow these steps.
 
-| 快捷键 | 功能 |
+1. Check **剪辑视频** (Trim), uncheck **压缩视频** (Compress), then double-click the video to open the preview.
+2. Enter `01:00` to `03:00`. Click **＋ 添加下一段** (Add next clip) and enter `06:00` to `09:00`.
+3. Choose **合并为一个视频** (Join into one video) or **分别导出** (Export separately). Joined clips must be in chronological order and must not overlap.
+4. Click **连续预览** (Preview all). Green marks your selection. Yellow shows the actual cuts. If both ranges match exactly, the joined video runs for five minutes.
+5. Click **应用剪点** (Apply cuts), then **检查剪点** (Check cuts) and **导出无损片段** (Export lossless clips). For a batch, **应用到整批** applies the same ranges to each source independently.
+
+**Check the actual cuts before sharing.** Stream copying may start at an earlier keyframe or end slightly early. Audio is cut at packet boundaries, so you may hear a brief gap at a join. The preview plays the source video. To judge compression quality, use a test encode.
+
+| Shortcut | Action |
 | --- | --- |
-| 空格 | 播放或暂停 |
-| I / O | 设起点 / 设终点，终点帧不包含在内 |
-| ← / → | 前后逐帧 |
-| Shift + ← / → | 跳转 5 秒 |
-| 鼠标滚轮 | 缩放时间轴 |
+| Space | Play or pause |
+| I / O | Set the start or end. The end frame is excluded. |
+| ← / → | Step back or forward one frame |
+| Shift + ← / → | Jump back or forward five seconds |
+| Mouse wheel | Zoom the timeline |
 
-无损剪辑受关键帧和帧间依赖限制，起点可能提前，终点可能略早。涉及隐私画面时务必核对实际范围。音频按完整包裁切，拼接处可能有很短的空隙。预览按原片定位，不模拟压缩效果。
+## Compression and verification
 
-## 压缩与复核
+- **Test first.** Click **只试压** (Test encode) to generate silent samples and side-by-side images of matching frames. A size marked `≈` is an estimate. Re-encoding can make a video larger.
+- **Set your targets.** The defaults are a minimum SSIM of 0.990 and at least 20% space savings. A high score does not guarantee a visually lossless result. Optional VMAF scoring requires FFmpeg with the `libvmaf` filter.
+- **Check the output.** Full videos offer quick, standard and strict verification. When compressing and joining clips, ClearFrame checks each clip and applies the savings threshold to the combined output.
+- **Check compatibility.** The main target is 8-bit SDR video in YUV420P. ClearFrame may skip HDR, 10-bit video, unsupported subtitles or multiple video tracks. MP4 and MKV output depend on track compatibility.
 
-- **只试压**会输出无声短片和同帧对比图。表格中的“≈”表示估算，重新编码也可能增大文件。
-- 默认画质门槛为 SSIM 0.990，至少节省 20%。分数不能保证视觉无损。可选 VMAF 需要另行安装带 libvmaf 滤镜的 FFmpeg。
-- 整片提供快速、标准、严格三档复核。多段合并压缩会逐段复核，并按最终总大小筛选。
-- 主要支持 8 位 SDR、YUV420P。HDR、10 位、特殊字幕和多视频轨等可能被跳过。输出支持 MP4 和 MKV，具体取决于轨道组合。
+Reports include local file paths. Remove personal details before posting them publicly. See the [detailed guide in Chinese](使用说明.txt) for format limitations and version history.
 
-程序保留原片，同名输出默认跳过。默认输出目录为 `ClearFrame_Output`。报告中含本地文件路径，公开反馈时请先脱敏。详细限制及各版本功能见 [使用说明](使用说明.txt)。
+## Development and tests
 
-## 开发与测试
-
-在项目根目录运行以下命令。第一条仅使用标准库，第二条会在临时目录生成测试画面，需要已安装依赖和支持 H.264、AV1 编码的 NVIDIA 显卡。
+Run these commands from the project root. The unit tests use only the Python standard library. The second command generates temporary test footage and requires the installed dependencies and an NVIDIA GPU with H.264 and AV1 encoding support.
 
 ```powershell
 py -3 -m unittest discover -s tests -v
 .\.venv\Scripts\python.exe selftest.py
 ```
 
-桌面界面在 `ClearFrame.py`，转码、直拷和复核在 `engine.py`。预览窗口与解码进程分别在 `preview.py` 和 `preview_worker.py`。
+[ClearFrame.py](ClearFrame.py) contains the Tkinter interface. [engine.py](engine.py) handles encoding, stream copying and verification. [preview.py](preview.py) and [preview_worker.py](preview_worker.py) handle the preview window and decoding process.
 
-## 许可
+## License
 
-本项目采用 [MIT + No Capture 1.1](LICENSE)（`LicenseRef-MITNC-1.1`），以源码公开方式发布。许可对特定主体设有限制，不属于 OSI 定义的开源许可。未被排除的使用者可按许可条款商用。完整授权范围以 [LICENSE](LICENSE) 为准。第三方依赖沿用各自的许可证。
+ClearFrame uses the [MIT + No Capture License 1.1](LICENSE) (`LicenseRef-MITNC-1.1`). This source-available license permits commercial use by parties outside its exclusions. The exclusions place it outside the OSI Open Source Definition. See [LICENSE](LICENSE) for the full terms. Third-party dependencies retain their own licenses.
