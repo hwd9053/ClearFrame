@@ -12,4 +12,14 @@ Download **ClearFrame-1.10.0-Windows-x64.zip** under Assets, extract the entire 
 - 可连续预览并无损合并多个片段。仅剪辑无需硬件编码器，剪点按关键帧对齐。
 - 右上角可切换语言，原片始终保留。
 
-This build is unsigned. ZIP checksums are in `SHA256SUMS.txt`。此版本未做代码签名，ZIP 校验值见 `SHA256SUMS.txt`。
+This build is unsigned. ZIP checksums are in `SHA256SUMS.txt`.
+
+此版本未做代码签名，ZIP 校验值见 `SHA256SUMS.txt`。
+
+### Preview · 动态演示
+
+![Preview two clips in ClearFrame](https://raw.githubusercontent.com/hwd9053/ClearFrame/v1.10.0/docs/images/trim-en.gif)
+
+[中文操作动图](https://github.com/hwd9053/ClearFrame/releases/download/v1.10.0/trim-zh-CN.gif) · [English GIF](https://github.com/hwd9053/ClearFrame/releases/download/v1.10.0/trim-en.gif)
+
+Demo photos by [danielbuechele](https://www.flickr.com/photos/danielbuechele/6061409035/) and [vultilion](https://www.flickr.com/photos/vultilion/6056698931/) ([CC BY 2.0](https://creativecommons.org/licenses/by/2.0/)), cropped and scaled.

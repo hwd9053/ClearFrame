@@ -60,7 +60,13 @@ jobs:
           (cd dist && sha256sum -c SHA256SUMS.txt)
           tag="v$(cat packaging/VERSION)"
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          gh release create "$tag" dist/* --target "$GITHUB_SHA" \
+          gh release create "$tag" dist/* docs/images/trim-*.gif --target "$GITHUB_SHA" \
             --title "ClearFrame $tag · Windows x64 portable" \
             --notes-file packaging/release.md
           gh release view "$tag" --json url,assets
+          gh release download "$tag" --dir verified
+          (cd verified && sha256sum -c ../dist/SHA256SUMS.txt)
+          cmp dist/SHA256SUMS.txt verified/SHA256SUMS.txt
+          for gif in docs/images/trim-*.gif; do
+            cmp "$gif" "verified/$(basename "$gif")"
+          done

@@ -4,11 +4,11 @@
 
 **Windows 本地视频压缩与无损剪辑工具。** 批量压缩前，先试压一小段，看看画质如何、能省多少空间。只想剪辑时，可以连续预览多个片段，直接合并，无需重新编码。
 
-[下载 ZIP](https://github.com/hwd9053/ClearFrame/archive/refs/heads/main.zip) · [快速开始](#快速开始) · [试压示例](#哪些视频值得压缩) · [多段剪辑](#多段剪辑示例)
+[**下载 Windows x64 免安装版 ZIP**](https://github.com/hwd9053/ClearFrame/releases/download/v1.10.0/ClearFrame-1.10.0-Windows-x64.zip) · [发布说明](https://github.com/hwd9053/ClearFrame/releases/tag/v1.10.0) · [快速开始](#快速开始) · [试压示例](#哪些视频值得压缩)
 
-![ClearFrame 剪辑预览，10 分钟的时间轴上已选中两段，实际总时长为 5 分钟](docs/images/preview-zh-CN.png)
+![ClearFrame 添加第二段、设置终点并连续预览两段画面的操作演示](docs/images/trim-zh-CN.gif)
 
-**把两段合成一个 5 分钟的视频。** 选中 `01:00–03:00` 和 `06:00–09:00`，点击 **连续预览** 就能检查两段的衔接。时间轴上的绿色条表示你选的区间，黄色线表示实际保留的范围。[查看导出结果](#实际导出结果)。
+**先看两段怎么衔接，再导出。** 动图中保留了 10 秒视频的第 1–3 秒和第 6–9 秒。点击 **连续预览**，就能看到画面从楼阁切到花朵。[查看分步教程](#多段剪辑示例)
 
 ## 哪些视频值得压缩？
 
@@ -34,18 +34,30 @@
 
 ## 快速开始
 
-**Windows 10 / 11 x64** · Python 3.12 / 3.13 · 简体中文与英文界面 · [MITNC-1.1](LICENSE)
+**Windows 10 / 11 x64** · 简体中文与英文界面 · [MITNC-1.1](LICENSE)
+
+1. [下载免安装版 ZIP](https://github.com/hwd9053/ClearFrame/releases/download/v1.10.0/ClearFrame-1.10.0-Windows-x64.zip)，**完整解压**到可写目录。升级时请解压到新目录。
+2. 双击 **ClearFrame.exe**，保留同目录的 `app` 和 `runtime` 文件夹。无需另装 Python。
+3. 点击 **添加视频** 或 **添加文件夹**。建议先用一段短视频试试，确认输出目录和播放效果后再批量处理。
+
+<details>
+<summary>从源码运行（Python 3.12 或 3.13）</summary>
 
 1. 安装 64 位 [Python for Windows](https://www.python.org/downloads/windows/) 3.12 或 3.13，保留 Tk、pip 和 Python 启动器。
-2. [下载 ZIP](https://github.com/hwd9053/ClearFrame/archive/refs/heads/main.zip) 并完整解压到可写目录，或使用 Git 克隆仓库。
+2. [下载源码 ZIP](https://github.com/hwd9053/ClearFrame/archive/refs/heads/main.zip) 并完整解压到可写目录，或使用 Git 克隆仓库。
 3. 首次双击 **Install.cmd**。它会创建虚拟环境，联网安装 PyAV 和 Pillow，然后启动 ClearFrame。以后双击 **Start.cmd** 即可。从 1.9 升级时也请运行一次 **Install.cmd**，将 PyAV 更新至 18.1.1。
-4. 点击 **添加视频** 或 **添加文件夹**。建议先用一段短视频试试，确认输出目录和播放效果后再批量处理。
+
+</details>
 
 ClearFrame 保留原片，默认将结果保存到 `ClearFrame_Output`，遇到同名文件默认跳过。
 
 **界面语言** · ClearFrame 1.10 首次启动时跟随 Windows 显示语言，中文系统默认简体中文，其他系统默认英文。在主窗口空闲时，使用右上角的下拉菜单选择 **简体中文** 或 **English**。切换立即生效，下次启动沿用选择。已有任务记录和报告保留原语言。
 
 ## 多段剪辑示例
+
+![ClearFrame 剪辑预览，10 分钟的时间轴上已选中两段，实际总时长为 5 分钟](docs/images/preview-zh-CN.png)
+
+时间轴上的绿色条表示你选的区间，黄色线表示实际保留的范围。
 
 以保留同一视频的 **第 1 到 3 分钟** 和 **第 6 到 9 分钟** 为例，下面的操作无需重新编码。
 
@@ -98,4 +110,4 @@ py -3 -m unittest discover -s tests -v
 
 ClearFrame 采用 [MIT + No Capture 1.1](LICENSE)（`LicenseRef-MITNC-1.1`）。这是一份源码公开许可，未被排除的使用者可按条款商用。由于对特定主体设有限制，它不符合 OSI 的开源定义。完整条款见 [LICENSE](LICENSE)。第三方依赖沿用各自的许可证。
 
-剪辑预览中的演示视频使用了 [danielbuechele 拍摄的照片](https://www.flickr.com/photos/danielbuechele/6061409035/)（[CC BY 2.0](https://creativecommons.org/licenses/by/2.0/)），制作时对照片进行了裁切和缩放。
+演示视频使用了 [danielbuechele](https://www.flickr.com/photos/danielbuechele/6061409035/) 和 [vultilion](https://www.flickr.com/photos/vultilion/6056698931/) 拍摄的照片（[CC BY 2.0](https://creativecommons.org/licenses/by/2.0/)），制作时对照片进行了裁切和缩放。

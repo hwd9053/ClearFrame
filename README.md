@@ -4,11 +4,11 @@
 
 **Video compression and lossless trimming for Windows.** Test a short sample to see how much space you could save, or preview and join clips without re-encoding. Everything runs locally.
 
-[Download ZIP](https://github.com/hwd9053/ClearFrame/archive/refs/heads/main.zip) · [Quick start](#quick-start) · [Test compression](#which-videos-are-worth-compressing) · [Trim multiple clips](#trim-multiple-clips)
+[**Download for Windows x64 · Portable ZIP**](https://github.com/hwd9053/ClearFrame/releases/download/v1.10.0/ClearFrame-1.10.0-Windows-x64.zip) · [Release notes](https://github.com/hwd9053/ClearFrame/releases/tag/v1.10.0) · [Quick start](#quick-start) · [Test compression](#which-videos-are-worth-compressing)
 
-![ClearFrame preview with two selected ranges on a ten-minute timeline and a five-minute total](docs/images/preview-en.png)
+![ClearFrame adds a second clip, sets its end point and plays the two selections back to back](docs/images/trim-en.gif)
 
-**Two clips, one five-minute video.** Select `01:00–03:00` and `06:00–09:00`, then click **Play all** to preview the join. The green bars show your selections and the yellow lines show where the cuts will actually fall. [See the exported result](#export-result).
+**Preview the join before exporting.** The demo keeps seconds 1–3 and 6–9 of a ten-second video. Click **Play all** to see the cut from the pavilion to the flower. [Step-by-step guide](#trim-multiple-clips)
 
 ## Which videos are worth compressing?
 
@@ -34,18 +34,30 @@ Trimming alone needs no hardware encoder. Compression requires a GPU and driver 
 
 ## Quick start
 
-**Windows 10 / 11 x64** · Python 3.12 / 3.13 · English and Simplified Chinese · [MITNC-1.1](LICENSE)
+**Windows 10 / 11 x64** · English and Simplified Chinese · [MITNC-1.1](LICENSE)
+
+1. [Download the portable ZIP](https://github.com/hwd9053/ClearFrame/releases/download/v1.10.0/ClearFrame-1.10.0-Windows-x64.zip) and extract the **entire folder** to a writable location. For upgrades, use a fresh folder.
+2. Double-click **ClearFrame.exe**. Keep the `app` and `runtime` folders beside it. Python is bundled.
+3. Choose **Add videos** or **Add folder**. Try one short video first and check the output before starting a batch.
+
+<details>
+<summary>Run from source with Python 3.12 or 3.13</summary>
 
 1. Install 64-bit [Python for Windows](https://www.python.org/downloads/windows/) 3.12 or 3.13 with Tk, pip and the Python launcher.
-2. [Download the ZIP](https://github.com/hwd9053/ClearFrame/archive/refs/heads/main.zip) and extract it to a writable folder, or clone the repository.
+2. [Download the source ZIP](https://github.com/hwd9053/ClearFrame/archive/refs/heads/main.zip) and extract it to a writable folder, or clone the repository.
 3. Double-click **Install.cmd**. It creates a virtual environment, downloads PyAV and Pillow, and opens ClearFrame. Use **Start.cmd** on subsequent runs. When upgrading from 1.9, run **Install.cmd** once to update PyAV to 18.1.1.
-4. Click **Add videos** or **Add folder**. Try one short video first and check the output before starting a batch.
+
+</details>
 
 ClearFrame leaves the originals untouched. It saves results in `ClearFrame_Output` by default and skips existing filenames unless you change that setting.
 
 **Language** · ClearFrame 1.10 starts in Simplified Chinese on a Chinese-language Windows desktop and in English elsewhere. Use the selector at the top right to switch between **English** and **简体中文** when idle. Your choice is saved for the next launch. Existing results and reports keep their original language.
 
 ## Trim multiple clips
+
+![Two selected ranges in the ClearFrame preview with a total of five minutes](docs/images/preview-en.png)
+
+Green bars show your selections. Yellow lines show the actual cuts.
 
 To keep minutes **1–3** and **6–9** of one video without re-encoding, follow these steps.
 
@@ -98,4 +110,4 @@ py -3 -m unittest discover -s tests -v
 
 ClearFrame uses the [MIT + No Capture License 1.1](LICENSE) (`LicenseRef-MITNC-1.1`). This source-available license permits commercial use by parties outside its exclusions. The exclusions place it outside the OSI Open Source Definition. See [LICENSE](LICENSE) for the full terms. Third-party dependencies retain their own licenses.
 
-The preview uses [a photo by danielbuechele](https://www.flickr.com/photos/danielbuechele/6061409035/) ([CC BY 2.0](https://creativecommons.org/licenses/by/2.0/)), cropped and scaled for the demo video.
+The sample footage uses photos by [danielbuechele](https://www.flickr.com/photos/danielbuechele/6061409035/) and [vultilion](https://www.flickr.com/photos/vultilion/6056698931/) ([CC BY 2.0](https://creativecommons.org/licenses/by/2.0/)), cropped and scaled for the demo.
