@@ -64,6 +64,11 @@ def tr(source, *args):
 
 
 ENGLISH = {
+    '更多设置': 'More settings',
+    '收起设置': 'Fewer settings',
+    '任务列表': 'Queue',
+    '添加视频开始处理': 'Add videos to get started',
+    '先试压一小段，比较画质和预计大小。': 'Test a sample to compare quality and estimated size.',
     '实际': 'Actual ',
     '预计': 'Est. ',
     '基本持平': 'unchanged',
@@ -77,7 +82,7 @@ ENGLISH = {
     '检测硬件编码…': 'Detecting encoders…',
     '等待添加视频': 'Add a video to start',
     '双击结果可打开样片目录或成片。原文件始终保留。': 'Double-click a result to open the samples or output video. Originals are kept.',
-    'ClearFrame 1.10   /   视频压缩与剪辑': 'ClearFrame 1.10   /   Video compression and trimming',
+    'ClearFrame 1.11   /   视频压缩与剪辑': 'ClearFrame 1.11   /   Video compression and trimming',
     '本地压缩与剪辑': 'Local video tools',
     '＋ 添加视频': '＋ Add videos',
     '添加文件夹': 'Add folder',
@@ -150,8 +155,8 @@ ENGLISH = {
     '已选 {0} 段   ·   ': 'Clips selected: {0}   ·   ',
     '合并为一个视频': 'Join clips',
     '分别导出': 'Export separately',
-    '▶  编辑片段列表': '▶  Edit clips',
-    '▶  剪辑预览 / 多段': '▶  Preview / clips',
+    '编辑片段列表': 'Edit clips',
+    '剪辑预览 / 多段': 'Preview / clips',
     '剪辑并压缩': 'Trim & compress',
     '导出无损片段': 'Export lossless clips',
     '按画面帧取指定区间，压缩收益与原片同一段比较，成片执行选段全检。': 'Cut on video frames. Savings compare the same ranges. All selected clips are verified.',

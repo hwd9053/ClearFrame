@@ -4,7 +4,7 @@
 
 **Video compression and lossless trimming for Windows.** Test a short sample to see how much space you could save, or preview and join clips without re-encoding. Everything runs locally.
 
-[**Download for Windows x64 · Portable ZIP**](https://github.com/hwd9053/ClearFrame/releases/download/v1.10.0/ClearFrame-1.10.0-Windows-x64.zip) · [Release notes](https://github.com/hwd9053/ClearFrame/releases/tag/v1.10.0) · [Quick start](#quick-start) · [Test compression](#which-videos-are-worth-compressing)
+[**Download for Windows x64 · Portable ZIP**](https://github.com/hwd9053/ClearFrame/releases/download/v1.11.0/ClearFrame-1.11.0-Windows-x64.zip) · [Release notes](https://github.com/hwd9053/ClearFrame/releases/tag/v1.11.0) · [Quick start](#quick-start) · [Test compression](#which-videos-are-worth-compressing)
 
 ![ClearFrame adds a second clip, sets its end point and plays the two selections back to back](docs/images/trim-en.gif)
 
@@ -22,7 +22,7 @@ All three samples meet the **0.990 SSIM** target. Only **Coast.mp4** clears the 
 
 ## Choose a mode
 
-The two checkboxes control compression and trimming independently.
+Select **Compress**, **Trim**, or both. Open **More settings** for output format, naming and duplicate filenames. When compression is off, ClearFrame hides the encoder controls and keeps the original format.
 
 | Goal | Compress | Trim | Result |
 | --- | :---: | :---: | --- |
@@ -36,7 +36,7 @@ Trimming alone needs no hardware encoder. Compression requires a GPU and driver 
 
 **Windows 10 / 11 x64** · English and Simplified Chinese · [MITNC-1.1](LICENSE)
 
-1. [Download the portable ZIP](https://github.com/hwd9053/ClearFrame/releases/download/v1.10.0/ClearFrame-1.10.0-Windows-x64.zip) and extract the **entire folder** to a writable location. For upgrades, use a fresh folder.
+1. [Download the portable ZIP](https://github.com/hwd9053/ClearFrame/releases/download/v1.11.0/ClearFrame-1.11.0-Windows-x64.zip) and extract the **entire folder** to a writable location. For upgrades, use a fresh folder.
 2. Double-click **ClearFrame.exe**. Keep the `app` and `runtime` folders beside it. Python is bundled.
 3. Choose **Add videos** or **Add folder**. Try one short video first and check the output before starting a batch.
 
@@ -51,7 +51,7 @@ Trimming alone needs no hardware encoder. Compression requires a GPU and driver 
 
 ClearFrame leaves the originals untouched. It saves results in `ClearFrame_Output` by default and skips existing filenames unless you change that setting.
 
-**Language** · ClearFrame 1.10 starts in Simplified Chinese on a Chinese-language Windows desktop and in English elsewhere. Use the selector at the top right to switch between **English** and **简体中文** when idle. Your choice is saved for the next launch. Existing results and reports keep their original language.
+**Language** · ClearFrame 1.11 starts in Simplified Chinese on a Chinese-language Windows desktop and in English elsewhere. Use the selector at the top right to switch between **English** and **简体中文** when idle. Your choice is saved for the next launch. Existing results and reports keep their original language.
 
 ## Trim multiple clips
 

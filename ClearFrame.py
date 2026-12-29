@@ -10,12 +10,9 @@ from tkinter import ttk,filedialog,messagebox
 HOME=Path(__file__).resolve().parent
 PY=Path(sys.executable).with_name('python.exe')
 BACKENDS=list(dict.fromkeys([HOME/'.venv'/'Scripts'/'python.exe',PY]))
-NAVY='#14283e'
-TEAL='#00776e'
-BG='#f2f5f8'
-MUTED='#52697d'
-WHITE='#ffffff'
-FONT='Microsoft YaHei UI'
+from ui import INK as NAVY, GREEN as TEAL, BG, MUTED, WHITE, FONT
+import ui
+
 def size(b):
     if b is None:return '—'
     for unit in ('B','KB','MB','GB','TB'):
@@ -100,6 +97,7 @@ class Window:
         self.rows={}
         self.out=tk.StringVar()
         self.last_mode=(True,False)
+        self.expanded=False
         self.compress=tk.BooleanVar(value=True)
         self.trim=tk.BooleanVar(value=False)
         self.force=tk.BooleanVar(value=False)
@@ -117,134 +115,213 @@ class Window:
         self.widgets=[]
         self.status=tk.StringVar(value=tr('正在测试硬件编码…'))
         self.device=tk.StringVar(value=tr('检测硬件编码…'))
-        self.summary=tk.StringVar(value=tr('等待添加视频'))
+        self.summary=tk.StringVar(value='')
         self.note=tk.StringVar(value=tr('双击结果可打开样片目录或成片。原文件始终保留。'))
-        r.title(tr('ClearFrame 1.10   /   视频压缩与剪辑'))
+        r.title(tr('ClearFrame 1.11   /   视频压缩与剪辑'))
         r.configure(bg=BG)
-        if not r.winfo_ismapped():r.geometry(f'{min(1180,r.winfo_screenwidth()-60)}x{min(820,r.winfo_screenheight()-90)}')
-        r.minsize(960,650)
-        r.option_add('*Font',(FONT,10))
-        style=ttk.Style()
-        style.theme_use('clam')
-        style.configure('Treeview',font=(FONT,10),rowheight=max(36,round(r.winfo_fpixels('0.28i'))),background=WHITE,fieldbackground=WHITE,borderwidth=0,foreground=NAVY)
-        style.configure('Treeview.Heading',font=(FONT,9,'bold'),background='#e1e9ef',foreground=MUTED,relief='flat',padding=7)
-        style.map('Treeview',background=[('selected','#d7eee9')],foreground=[('selected',NAVY)])
-        style.configure('TCombobox',padding=5,arrowsize=14)
-        style.map('TCombobox',fieldbackground=[('readonly',WHITE)],foreground=[('readonly',NAVY)])
-        style.configure('Horizontal.TProgressbar',background=TEAL,troughcolor='#dbe4e9',borderwidth=0)
-        h=tk.Frame(r,bg=NAVY)
-        h.pack(fill='x')
-        self.label(h,'ClearFrame',18,WHITE,True).pack(side='left',padx=(24,14),pady=16)
-        self.label(h,tr('本地压缩与剪辑'),11,'#b5cadc').pack(side='left')
-        self.languages=ttk.Combobox(h,values=i18n.LABELS,width=11,state='readonly',font=(FONT,10))
+        self.scale=ui.scale(r)
+        if not r.winfo_ismapped():
+            width=min(round(1210*self.scale),r.winfo_screenwidth()-40)
+            height=min(round(780*self.scale),r.winfo_screenheight()-86)
+            r.geometry(f'{width}x{height}')
+        r.minsize(round(960*self.scale),round(650*self.scale))
+        ui.setup(r)
+        header=tk.Frame(r,bg=WHITE)
+        header.pack(fill='x')
+        ui.mark(header).pack(side='left',padx=(24,11),pady=14)
+        self.label(header,'ClearFrame',17,NAVY,True).pack(side='left')
+        self.label(header,'1.11',9,MUTED).pack(side='left',padx=(8,0),pady=(5,0))
+        self.languages=ttk.Combobox(header,values=i18n.LABELS,width=11,state='readonly',font=(FONT,10))
         self.languages.current(i18n.CODES.index(i18n.language()))
-        self.languages.pack(side='right',padx=(0,22))
+        self.languages.pack(side='right',padx=(16,24))
         self.languages.bind('<<ComboboxSelected>>',self.change_language)
         self.widgets.append(self.languages)
-        self.label(h,self.device,10,'#83e4d1',True).pack(side='right',padx=18)
-        tools=self.bar()
-        self.btn(tools,tr('＋ 添加视频'),self.addfiles)
-        self.btn(tools,tr('添加文件夹'),self.addfolder)
-        self.btn(tools,tr('清空'),self.clear)
-        self.btn(tools,tr('处理明细'),self.details,lock=False)
-        self.label(tools,self.summary,10,MUTED).pack(side='right')
-        action=self.bar()
+        self.label(header,self.device,10,TEAL,True).pack(side='right')
+        indicator=tk.Canvas(header,width=10,height=10,bg=WHITE,highlightthickness=0)
+        indicator.create_oval(1,1,9,9,fill=TEAL,outline='')
+        indicator.pack(side='right',padx=7)
+        tk.Frame(r,bg=ui.LINE,height=1).pack(fill='x')
+
+        settings=self.panel()
+        action=self.bar(settings)
         self.mode_hint=tk.StringVar()
         for title,var in [(tr('压缩视频'),self.compress),(tr('剪辑视频'),self.trim)]:
-            w=tk.Checkbutton(action,text=title,variable=var,command=self.mode_changed,bg=BG,fg=NAVY,
-                             font=(FONT,10,'bold'),activebackground=BG,selectcolor=WHITE)
-            w.pack(side='left',padx=(0,16))
+            w=ttk.Checkbutton(action,text='  '+title,variable=var,command=self.mode_changed,
+                              style='Mode.TCheckbutton',cursor='hand2')
+            w.pack(side='left',padx=(0,8))
             self.widgets.append(w)
-        self.label(action,self.mode_hint,9,TEAL).pack(side='left')
-        self.trimbar=self.bar()
-        self.single=tk.Frame(self.trimbar,bg=BG)
+        self.more=self.btn(action,tr('更多设置'),self.toggle_options,'Quiet',side='right',symbol='settings')
+        hint=self.label(action,self.mode_hint,9,MUTED)
+        hint.pack(side='left',padx=6,fill='x',expand=True)
+        hint.bind('<Configure>',lambda e:hint.config(wraplength=max(100,e.width-6),justify='left'))
+        self.trimbar=self.bar(settings)
+        self.single=tk.Frame(self.trimbar,bg=WHITE)
         self.single.pack(side='left')
-        self.multi=tk.Frame(self.trimbar,bg=BG)
+        self.multi=tk.Frame(self.trimbar,bg=WHITE)
         self.multi_caption=tk.StringVar()
         self.label(self.multi,self.multi_caption,10,TEAL,True).pack(side='left',padx=(0,10))
         self.btn(self.multi,tr('恢复单段'),self.single_mode)
         for title,var in [(tr('保留从'),self.begin),(tr('到'),self.until)]:
             self.label(self.single,title,10,NAVY).pack(side='left',padx=(0,7))
-            field=ttk.Entry(self.single,textvariable=var,width=14,font=('Consolas',11))
-            field.pack(side='left',padx=(0,12),ipady=4)
+            field=ttk.Entry(self.single,textvariable=var,width=12,font=(ui.MONO,10))
+            field.pack(side='left',padx=(0,12))
             self.widgets.append(field)
         self.label(self.single,tr('终点留空到片尾'),9,MUTED).pack(side='left',padx=(0,10))
         self.snap=ttk.Combobox(self.trimbar,values=[tr('向前找关键帧'),tr('向后找关键帧'),tr('仅精确匹配')],width=17,font=(FONT,10),state='readonly')
         self.snap.current(0)
         self.snap.pack(side='left')
         self.widgets.append(self.snap)
-        self.view_button=self.btn(self.trimbar,tr('▶  剪辑预览'),self.open_preview,TEAL,side='right')
-        options=self.bar()
-        self.encoderbar=options
-        def combo(title,values,w,idx=0):
-            self.label(options,title,9,MUTED).pack(side='left',padx=(0,6))
-            b=ttk.Combobox(options,values=values,width=w,font=(FONT,9),state='readonly')
+        self.view_button=self.btn(self.trimbar,tr('剪辑预览'),self.open_preview,'Soft',side='right',symbol='play')
+        self.view_button.pack_configure(before=self.single)
+        self.encoderbar=self.bar(settings)
+        self.options=self.bar(settings)
+
+        def field(parent,col,title,values,weight=1,idx=0):
+            parent.columnconfigure(col,weight=weight,uniform='fields')
+            pad=(0,12) if col<5 else 0
+            caption=self.label(parent,title,9,MUTED)
+            caption.grid(row=0,column=col,sticky='w',pady=(0,4))
+            b=ttk.Combobox(parent,values=values,width=1,font=(FONT,10),state='readonly')
+            b.caption=caption
             b.current(idx)
-            b.pack(side='left',padx=(0,10))
+            b.grid(row=1,column=col,sticky='ew',padx=pad)
             self.widgets.append(b)
             return b
-        self.codec=combo(tr('编码'),encoder_labels(),18)
+
+        enc=self.encoderbar
+        self.codec=field(enc,0,tr('编码'),encoder_labels(),5)
         self.codec.bind('<<ComboboxSelected>>',self.device_change)
-        self.metric=combo(tr('指标'),['SSIM'],8)
-        self.quality=combo(tr('画质下限'),['0.980','0.985','0.990','0.992','0.995','0.997'],8,2)
-        self.minimum=combo(tr('至少节省'),['5%','10%','15%','20%','30%','40%'],6,3)
+        self.metric=field(enc,1,tr('指标'),['SSIM'],3)
+        self.quality=field(enc,2,tr('画质下限'),['0.980','0.985','0.990','0.992','0.995','0.997'],3,2)
+        self.minimum=field(enc,3,tr('至少节省'),['5%','10%','15%','20%','30%','40%'],3,3)
         self.metric.bind('<<ComboboxSelected>>',self.metric_change)
-        self.cap=combo(tr('参数上限'),['28','36','44','48'],4,2)
-        forcebox=tk.Checkbutton(tools,text=tr('忽略预估，按成片筛选'),variable=self.force,bg=BG,fg=MUTED,font=(FONT,9),activebackground=BG)
-        forcebox.pack(side='left',padx=(4,0))
-        self.widgets.append(forcebox)
-        self.forcebox=forcebox
-        options=self.bar()
-        self.review=combo(tr('成片复核'),[tr('快速'),tr('标准'),tr('严格')],8,1)
+        self.cap=field(enc,4,tr('参数上限'),['28','36','44','48'],3,2)
+        self.review=field(enc,5,tr('成片复核'),[tr('快速'),tr('标准'),tr('严格')],3,1)
         self.review.bind('<<ComboboxSelected>>',self.show_review)
-        self.container=combo(tr('封装'),[tr('自动'),'MP4','MKV'],7)
-        self.naming=combo(tr('成片命名'),[tr('原名 + 编码'),tr('原名'),tr('原名 + 编码 + 设备')],19)
-        self.conflict=combo(tr('遇到同名'),[tr('跳过'),tr('自动编号')],10)
+        self.container=field(self.options,0,tr('封装'),[tr('自动'),'MP4','MKV'],3)
+        self.naming=field(self.options,1,tr('成片命名'),[tr('原名 + 编码'),tr('原名'),tr('原名 + 编码 + 设备')],5)
+        self.conflict=field(self.options,2,tr('遇到同名'),[tr('跳过'),tr('自动编号')],3)
         self.example=tk.StringVar(value=tr('旅行 [AV1].mp4 或 .mkv'))
-        self.label(options,self.example,9,TEAL).pack(side='left',padx=(5,0))
+        self.example_label=self.label(self.options,self.example,9,TEAL)
+        self.example_label.grid(row=0,column=3,sticky='ew')
+        self.options.columnconfigure(3,weight=7,uniform='fields')
+        self.forcebox=ttk.Checkbutton(self.options,variable=self.force,cursor='hand2')
+        self.forcebox.grid(row=1,column=3,sticky='w')
+        self.widgets.append(self.forcebox)
         for control in (self.container,self.naming):
             control.bind('<<ComboboxSelected>>',self.name_example)
-        outrow=self.bar()
-        self.label(outrow,tr('输出目录'),9,MUTED).pack(side='left',padx=(0,8))
-        self.entry=ttk.Entry(outrow,textvariable=self.out)
-        self.entry.pack(side='left',fill='x',expand=True,ipady=5,padx=(0,8))
-        self.widgets.append(self.entry)
-        self.btn(outrow,tr('更改'),self.pick)
-        self.btn(outrow,tr('打开目录'),self.openout,lock=False)
+        self.settings_end=tk.Frame(settings,bg=WHITE,height=13)
+        self.settings_end.pack(fill='x')
+
         bottom=tk.Frame(r,bg=WHITE)
         bottom.pack(side='bottom',fill='x')
-        self.go=self.btn(bottom,tr('开始批量压缩'),lambda:self.start(False),TEAL,side='right')
-        self.preview=self.btn(bottom,tr('只试压'),lambda:self.start(True),NAVY,side='right')
-        self.stopbutton=self.btn(bottom,tr('停止'),self.stop,side='right',lock=False)
-        self.stopbutton.config(state='disabled')
+        actions=tk.Frame(bottom,bg=WHITE)
+        actions.pack(side='right',padx=(8,24),pady=13)
+        self.go=self.btn(actions,tr('开始批量压缩'),lambda:self.start(False),'Primary',side='right',symbol='play')
+        self.preview=self.btn(actions,tr('只试压'),lambda:self.start(True),'Soft',side='right',symbol='sample')
+        self.stopbutton=self.btn(actions,tr('停止'),self.stop,'Stop',side='right',lock=False)
+        self.stopbutton.pack_forget()
         status=self.label(bottom,self.status,10,NAVY,True)
-        status.pack(side='left',padx=16,pady=14,fill='x',expand=True)
+        status.pack(side='left',padx=24,pady=8,fill='x',expand=True)
         status.bind('<Configure>',lambda e:status.config(wraplength=max(100,e.width-6),justify='left'))
-        self.pb=ttk.Progressbar(r,mode='determinate')
-        self.pb.pack(side='bottom',fill='x',ipady=0)
-        note=self.label(r,self.note,9,MUTED)
-        note.pack(side='bottom',fill='x',padx=24,pady=8)
+        track=tk.Frame(r,bg=ui.LINE,height=3)
+        track.pack(side='bottom',fill='x')
+        self.pb=ttk.Progressbar(track,mode='determinate')
+        self.pb.place(relwidth=1,height=7,y=-2)
+        outrow=tk.Frame(r,bg=BG)
+        outrow.pack(side='bottom',fill='x',padx=22,pady=13)
+        self.label(outrow,tr('输出目录'),10,MUTED,True).pack(side='left',padx=(0,12))
+        self.entry=ttk.Entry(outrow,textvariable=self.out,font=(FONT,10))
+        self.entry.pack(side='left',fill='x',expand=True)
+        self.widgets.append(self.entry)
+        self.btn(outrow,tr('打开目录'),self.openout,side='right',lock=False)
+        self.btn(outrow,tr('更改'),self.pick,side='right')
+
+        queue_panel=self.panel(expand=True)
+        tools=self.bar(queue_panel)
+        self.label(tools,tr('任务列表'),12,NAVY,True).pack(side='left',padx=(0,14))
+        self.btn(tools,tr('＋ 添加视频'),self.addfiles,'Primary',side='right')
+        self.btn(tools,tr('添加文件夹'),self.addfolder,side='right',symbol='folder')
+        self.btn(tools,tr('处理明细'),self.details,'Quiet',side='right',lock=False)
+        self.btn(tools,tr('清空'),self.clear,'Quiet',side='right')
+        self.label(tools,self.summary,10,TEAL,True).pack(side='left',fill='x',expand=True)
+        note=self.label(queue_panel,self.note,9,MUTED)
+        note.pack(side='bottom',fill='x',padx=16,pady=9)
         note.bind('<Configure>',lambda e:note.config(wraplength=max(100,e.width-6),justify='left'))
-        area=tk.Frame(r,bg=WHITE)
-        area.pack(fill='both',expand=True,padx=22,pady=(15,0))
-        self.table=ttk.Treeview(area,show='headings',columns=list('abcdefgh'),selectmode='browse')
-        for key,title,w in zip('abcdefgh',[tr('视频文件'),tr('原编码 / 尺寸'),tr('原大小'),tr('档位'),tr('评分'),tr('预计 / 实际'),tr('体积变化'),tr('处理状态')],[186,145,90,54,87,110,134,197]):
+        tk.Frame(queue_panel,bg=ui.LINE,height=1).pack(side='bottom',fill='x')
+        area=tk.Frame(queue_panel,bg=WHITE)
+        area.pack(fill='both',expand=True,padx=10,pady=(12,0))
+        self.table=ttk.Treeview(area,show='headings',columns=list('abcdefgh'),selectmode='browse',height=1)
+        for key,title,w in zip('abcdefgh',[tr('视频文件'),tr('原编码 / 尺寸'),tr('原大小'),tr('档位'),tr('评分'),tr('预计 / 实际'),tr('体积变化'),tr('处理状态')],[180,148,90,76,80,115,148,225]):
             self.table.heading(key,text=title,anchor='w')
-            self.table.column(key,width=w,minwidth=min(w,160),stretch=True)
-        scroll=ttk.Scrollbar(area,orient='vertical',command=self.table.yview)
-        scroll.pack(side='right',fill='y')
-        self.table.configure(yscrollcommand=scroll.set)
-        horizontal=ttk.Scrollbar(area,orient='horizontal',command=self.table.xview)
-        horizontal.pack(side='bottom',fill='x')
-        self.table.configure(xscrollcommand=horizontal.set)
-        self.table.pack(fill='both',expand=True)
+            w=round(w*self.scale)
+            self.table.column(key,width=w,minwidth=w,stretch=key in 'ah')
+        ui.scrollable(self.table)
         self.table.tag_configure('ok',foreground=TEAL)
-        self.table.tag_configure('larger',foreground='#93500c')
-        self.table.tag_configure('bad',foreground='#aa5026')
+        self.table.tag_configure('low',foreground='#685022')
+        self.table.tag_configure('larger',foreground='#a75512',background='#fff8ed')
+        self.table.tag_configure('bad',foreground='#ad4539')
+        self.table.tag_configure('alt',background='#f8fafe')
         self.table.bind('<Double-1>',self.openrow)
         self.table.bind('<<TreeviewSelect>>',self.detail)
-        self.empty=self.label(area,tr('选择几个视频，先看看能省多少空间\n\n只试压会生成短片与同帧对比图'),12,MUTED)
-        self.empty.place(relx=.5,rely=.53,anchor='center')
+        self.empty=tk.Frame(area,bg=WHITE)
+        self.empty.place(relx=.5,rely=.5,y=18,anchor='center')
+        self.empty_title=self.label(self.empty,tr('添加视频开始处理'),13,NAVY,True)
+        self.empty_title.pack(pady=(0,5))
+        self.empty_hint=self.label(self.empty,'',10,MUTED)
+        self.empty_hint.pack()
+        self.empty_icon=ui.mark(self.empty,44)
+        for item in (self.empty, self.empty_icon, self.empty_title, self.empty_hint):
+            item.configure(cursor='hand2')
+            item.bind('<Button-1>',lambda _:self.addfiles() if not self.busy else None)
+        def fit_empty(event):
+            if event.height>180:
+                if not self.empty_icon.winfo_manager():
+                    self.empty_icon.pack(before=self.empty_title,pady=(0,12))
+            else:self.empty_icon.pack_forget()
+            if event.height<110:self.empty_hint.pack_forget()
+            elif not self.empty_hint.winfo_manager():self.empty_hint.pack()
+        area.bind('<Configure>',fit_empty)
+
+    def panel(self,expand=False):
+        box=tk.Frame(self.r,bg=WHITE,highlightbackground=ui.LINE,highlightthickness=1)
+        box.pack(fill='both' if expand else 'x',expand=expand,padx=20,pady=(12,0))
+        return box
+
+    @staticmethod
+    def bar(panel):
+        b=tk.Frame(panel,bg=WHITE)
+        b.pack(fill='x',padx=16,pady=(10,0))
+        return b
+
+    def btn(self,bar,title,cmd,kind='Plain',side='left',lock=True,symbol=None):
+        b=ui.button(bar,title,cmd,kind,symbol=symbol)
+        b.pack(side=side,padx=(8,0) if side=='right' else (0,8))
+        if lock:self.widgets.append(b)
+        return b
+
+    def toggle_options(self):
+        self.expanded=not self.expanded
+        self.layout_options()
+
+    def layout_options(self):
+        compress=self.compress.get()
+        # Always reinsert in order when switching modes with options open.
+        for bar in (self.options,self.encoderbar,self.trimbar):bar.pack_forget()
+        for bar,show in ((self.trimbar,self.trim.get()),(self.encoderbar,compress),
+                         (self.options,self.expanded)):
+            if show:
+                bar.pack(fill='x',padx=16,pady=(10,0),before=self.settings_end)
+        self.more.configure(text=tr('收起设置') if self.expanded else tr('更多设置'))
+        for item in (self.container, self.naming, self.container.caption,
+                     self.naming.caption, self.forcebox):
+            if compress:item.grid()
+            else:item.grid_remove()
+        self.conflict.grid_configure(column=2 if compress else 0)
+        self.conflict.caption.grid_configure(column=2 if compress else 0)
+        self.example_label.grid_configure(column=3 if compress else 1,
+                                         columnspan=1 if compress else 3,
+                                         rowspan=1 if compress else 2)
 
     def change_language(self,*_):
         # Rebuild only the view. Keep the job queue, input variables and completed results.
@@ -304,16 +381,6 @@ class Window:
     def label(self,bar,text,n,color,bold=False):
         data={'text':text} if isinstance(text,str) else {'textvariable':text}
         return tk.Label(bar,**data,bg=bar['bg'],fg=color,font=(FONT,n,'bold' if bold else 'normal'),anchor='w')
-    def bar(self):
-        b=tk.Frame(self.r,bg=BG)
-        b.pack(fill='x',padx=22,pady=(14,0))
-        return b
-    def btn(self,bar,title,cmd,color=WHITE,side='left',lock=True):
-        b=tk.Button(bar,text=title,command=cmd,bg=color,fg=NAVY if color==WHITE else WHITE,relief='flat',bd=0,
-                    activebackground='#c2e8e1',activeforeground=NAVY,cursor='hand2',padx=9,pady=7,font=(FONT,10,'bold'))
-        b.pack(side=side,padx=(0,10))
-        if lock:self.widgets.append(b)
-        return b
     def single_mode(self):
         self.segments=[]
         self.range_view()
@@ -321,9 +388,9 @@ class Window:
     def range_view(self):
         merged=self.segments and self.join and self.trim.get()
         if merged and self.compress.get():
-            self.forcebox.config(text=tr('按合并后总大小筛选'),state='disabled')
+            self.forcebox.config(text='  '+tr('按合并后总大小筛选'),state='disabled')
         else:
-            self.forcebox.config(text=tr('忽略预估，按成片筛选'),state='normal' if self.compress.get() else 'disabled')
+            self.forcebox.config(text='  '+tr('忽略预估，按成片筛选'),state='normal' if self.compress.get() else 'disabled')
         if not self.compress.get():
             for key,text in zip('de',(tr('片段数'),tr('总时长')) if merged else (tr('实际起点'),tr('实际终点'))):
                 self.table.heading(key,text=text)
@@ -331,20 +398,18 @@ class Window:
             self.single.pack_forget()
             self.multi_caption.set(tr('已选 {0} 段   ·   ', len(self.segments))+(tr('合并为一个视频') if self.join else tr('分别导出')))
             if not self.multi.winfo_manager():self.multi.pack(side='left',before=self.snap)
-            self.view_button.config(text=tr('▶  编辑片段列表'))
+            self.view_button.config(text=tr('编辑片段列表'))
         else:
             self.multi.pack_forget()
             if not self.single.winfo_manager():self.single.pack(side='left',before=self.snap)
-            self.view_button.config(text=tr('▶  剪辑预览 / 多段'))
+            self.view_button.config(text=tr('剪辑预览 / 多段'))
     def mode_changed(self):
         if self.busy:return
         compress,trim=self.compress.get(),self.trim.get()
         if self.last_mode!=(compress,trim):
             self.last_mode=(compress,trim)
             if self.paths:self.add(self.paths.copy())
-        if trim:
-            if not self.trimbar.winfo_manager():self.trimbar.pack(fill='x',padx=22,pady=(10,0),before=self.encoderbar)
-        else:self.trimbar.pack_forget()
+        self.layout_options()
         self.snap.config(state='disabled' if compress else 'readonly')
         self.go.config(text=(tr('剪辑并压缩') if trim else tr('开始批量压缩')) if compress else tr('导出无损片段'))
         self.preview.config(text=tr('只试压') if compress else tr('检查剪点'))
@@ -353,11 +418,12 @@ class Window:
             w.config(state='readonly' if compress and not (w is self.review and trim) else 'disabled')
         self.mode_hint.set((tr('按画面帧取指定区间，压缩收益与原片同一段比较，成片执行选段全检。') if trim else tr('保留整段视频，按画质和节省门槛筛选。')) if compress else
                            (tr('原码流直拷。起点按关键帧对齐，终点可能略提前。建议先检查剪点。') if trim else tr('请至少选择一项操作。')))
-        self.empty.config(text=tr('添加视频后双击预览，可保留一段或多段') if trim else tr('选择几个视频，先看看能省多少空间\n\n只试压会生成短片与同帧对比图'))
+        self.empty_hint.config(text=tr('添加视频后双击预览，可保留一段或多段') if trim else tr('先试压一小段，比较画质和预计大小。'))
         self.table.heading('c',text=tr('选段大小') if compress and trim else tr('原大小'))
         for key,name,width in zip('defg',(tr('档位'),tr('评分'),tr('预计 / 实际'),tr('体积变化')) if compress else (tr('实际起点'),tr('实际终点'),tr('片段大小'),tr('处理方式')),
                                   (76,96,110,150) if compress else (116,116,95,110)):
             self.table.heading(key,text=name)
+            width=round(width*self.scale)
             self.table.column(key,width=width,minwidth=width)
         self.range_view()
         self.device_change()
@@ -411,9 +477,10 @@ class Window:
             self.out.set(str((p if p.is_dir() else p.parent)/'ClearFrame_Output'))
         self.reset()
         self.name_example()
-        for p in self.paths:
+        for index,p in enumerate(self.paths):
             folder=p.is_dir()
-            self.table.insert('','end',values=[p.name or str(p),tr('含子目录') if folder else '—','—' if folder else size(p.stat().st_size) if p.is_file() else '—','—','—','—','—',tr('等待处理')])
+            self.table.insert('','end',values=[p.name or str(p),tr('含子目录') if folder else '—','—' if folder else size(p.stat().st_size) if p.is_file() else '—','—','—','—','—',tr('等待处理')],tags=('alt',) if index%2 else ())
+        if self.backend:self.status.set(tr('已就绪   ·   仅在本机处理'))
         self.summary.set(tr('{0} 个来源  ·  处理列表中全部项目', len(self.paths)))
         self.note.set(tr('双击待处理视频打开剪辑预览。批量处理共用同一份片段列表。') if self.trim.get() else tr('只试压会为全部来源生成无声样片和 A/B 同帧截图。建议先选 1～3 个视频。'))
     def reset(self):
@@ -431,8 +498,9 @@ class Window:
         self.until.set('')
         self.range_view()
         self.name_example()
-        self.empty.place(relx=.5,rely=.53,anchor='center')
-        self.summary.set(tr('等待添加视频'))
+        self.empty.place(relx=.5,rely=.5,y=18,anchor='center')
+        self.summary.set('')
+        if self.backend:self.status.set(tr('已就绪   ·   仅在本机处理'))
         self.note.set(tr('原文件始终保留。'))
     def pick(self):
         d=filedialog.askdirectory()
@@ -527,7 +595,10 @@ class Window:
     def lock(self,busy):
         self.busy=busy
         for b in self.widgets:b.config(state='disabled' if busy else ('readonly' if isinstance(b,ttk.Combobox) else 'normal'))
-        self.stopbutton.config(state='normal' if busy else 'disabled')
+        if busy:
+            self.stopbutton.config(state='normal')
+            self.stopbutton.pack(side='right',padx=(8,0))
+        else:self.stopbutton.pack_forget()
         if not busy:self.mode_changed()
     def start(self,trial):
         if self.busy:return
@@ -650,6 +721,8 @@ class Window:
             else:self.fail+=1
             self.pb['value']=self.count/self.total*100
         tag='ok' if row.get('result') else 'bad' if row.get('done') else ''
+        if tag=='ok' and self.trial and self.compress.get() and row.get('gain',100)<int(self.minimum.get()[:-1]):
+            tag='low'
         if row.get('gain',0)<0 and row.get('done'):tag='larger'
         self.summary.set(self.progress_text())
         label=row.get('state',tr('等待'))
@@ -668,7 +741,7 @@ class Window:
                 self.table.heading('d',text=tr('片段数'))
                 self.table.heading('e',text=tr('总时长'))
             if row.get('outcome')=='checked':tag='ok'
-        self.table.item(self.current,values=vals,tags=(tag,))
+        self.table.item(self.current,values=vals,tags=(tag,'alt') if row.get('index',1)%2==0 else (tag,))
         if row.get('result') and d.get('done'):
             self.note.set(tr('已保存  ')+row['result'])
         elif d.get('done') and row.get('outcome')=='checked':

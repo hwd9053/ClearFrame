@@ -8,15 +8,11 @@ from tkinter import ttk
 from PIL import Image,ImageTk
 from clocktext import clock,time_range,parse_clock
 
-NAVY='#11263d'
-BG='#f2f6f9'
-DARK='#081520'
-TEAL='#00756b'
-INK='#1a334d'
-SOFT='#516a81'
-MINT='#42d9c0'
-GOLD='#ffbc5c'
-FONT='Microsoft YaHei UI'
+import ui
+from ui import NIGHT as BG, PANEL as NAVY, BRIGHT as INK, DIM as SOFT, MINT, FONT
+DARK='#090e18'
+TEAL=MINT
+GOLD='#ffc279'
 
 class Preview:
     def __init__(self,app,path):
@@ -26,10 +22,10 @@ class Preview:
         w.title(tr('ClearFrame   /   剪辑预览   ·   ')+self.path.name)
         w.transient(app.r)
         w.configure(bg=BG)
-        width=min(1230,w.winfo_screenwidth()-42)
-        height=min(844,w.winfo_screenheight()-88)
+        width=min(round(1230*app.scale),w.winfo_screenwidth()-42)
+        height=min(round(844*app.scale),w.winfo_screenheight()-88)
         w.geometry(f'{width}x{height}+{max(0,(w.winfo_screenwidth()-width)//2)}+{max(0,(w.winfo_screenheight()-height)//2-15)}')
-        w.minsize(min(890,width),min(600,height))
+        w.minsize(min(round(960*app.scale),width),min(round(625*app.scale),height))
         self.q=queue.Queue()
         self.closed=False
         self.ready=False
@@ -66,53 +62,50 @@ class Preview:
             opt={'text':txt} if isinstance(txt,str) else {'textvariable':txt}
             return tk.Label(parent,**opt,font=font,fg=fg,bg=parent['bg'],**kw)
         def button(parent,text,command,primary=False,side='left',width=None):
-            b=tk.Button(parent,text=text,command=command,fg='white' if primary else INK,
-                        bg=TEAL if primary else 'white',activebackground='#caeae6',activeforeground=INK,
-                        bd=0,relief='flat',cursor='hand2',font=(FONT,10,'bold'),padx=8,pady=5,width=width)
+            kind='Apply' if command==self.apply else ('Play' if primary else 'Editor')
+            b=ui.button(parent,text,command,kind,width=width or 0)
             b.pack(side=side,padx=(0,7),anchor='center')
             return b
-        head=bar(NAVY,5)
+        head=bar(BG,8)
+        ui.mark(head,24).pack(side='left',padx=(16,0))
         label(head,self.meta,MINT,(FONT,9)).pack(side='right',padx=16)
         label(head,self.path.name,'white',(FONT,11,'bold'),anchor='w').pack(side='left',padx=17,fill='x',expand=True)
         body=tk.Frame(w,bg=DARK,height=1)
         body.pack(fill='both',expand=True)
         # Leave room for both output modes and the playback control at Windows display scaling.
         panel_width=min(width//2,max(335,round(w.winfo_fpixels('3.25i'))))
-        panel=tk.Frame(body,bg=BG,width=panel_width)
+        panel=tk.Frame(body,bg=NAVY,width=panel_width)
         panel.pack(side='right',fill='y')
         panel.pack_propagate(False)
-        label(panel,self.summary,INK,(FONT,11,'bold')).pack(anchor='w',padx=12,pady=(9,4))
-        bar1=tk.Frame(panel,bg=BG)
-        bar1.pack(side='bottom',fill='x',padx=9,pady=(3,8))
+        label(panel,self.summary,INK,(FONT,11,'bold')).pack(anchor='w',padx=12,pady=(14,10))
+        bar1=tk.Frame(panel,bg=NAVY)
+        bar1.pack(side='bottom',fill='x',padx=9,pady=(6,13))
         self.play_all_btn=button(bar1,tr('连续预览'),self.play_all,True,side='right')
         self.play_all_btn.config(state='disabled')
-        self.output_mode=ttk.Combobox(bar1,values=[tr('合并为一个视频'),tr('分别导出')],width=17,font=(FONT,9),state='readonly')
+        self.output_mode=ttk.Combobox(bar1,style="Dark.TCombobox",values=[tr('合并为一个视频'),tr('分别导出')],width=17,font=(FONT,9),state='readonly')
         self.output_mode.current(0 if app.join else 1)
         self.output_mode.pack(side='left')
         self.output_mode.bind('<<ComboboxSelected>>',lambda e:self.display_results())
-        label(panel,self.total_label,TEAL,(FONT,10,'bold')).pack(side='bottom',anchor='w',padx=12,pady=4)
-        bar2=tk.Frame(panel,bg=BG)
+        label(panel,self.total_label,TEAL,(FONT,10,'bold')).pack(side='bottom',anchor='w',padx=12,pady=(6,0))
+        bar2=tk.Frame(panel,bg=NAVY)
         bar2.pack(side='bottom',fill='x',padx=9,pady=5)
         self.add_btn=button(bar2,tr('＋ 添加下一段'),self.add_part,True)
         self.remove_btn=button(bar2,tr('删除本段'),self.remove_part)
-        area=tk.Frame(panel,bg='white')
+        area=tk.Frame(panel,bg=NAVY)
         area.pack(fill='both',expand=True,padx=9,pady=3)
-        self.listing=ttk.Treeview(area,columns=('n','span'),show='headings',selectmode='browse',height=1)
+        self.listing=ttk.Treeview(area,style='Dark.Treeview',columns=('n','span'),show='headings',selectmode='browse',height=1)
         self.listing.heading('n',text='#')
         self.listing.heading('span',text=tr('指定保留范围'),anchor='w')
         self.listing.column('n',width=32,minwidth=32,stretch=False,anchor='center')
         self.listing.column('span',width=236,minwidth=90,anchor='w')
-        scroll=ttk.Scrollbar(area,orient='vertical',command=self.listing.yview)
-        scroll.pack(side='right',fill='y')
-        self.listing.configure(yscrollcommand=scroll.set)
-        self.listing.pack(side='left',expand=True,fill='both')
+        ui.scrollable(self.listing,dark=True,horizontal=False)
         self.listing.bind('<<TreeviewSelect>>',self.picked)
         self.refresh_list()
         self.canvas=tk.Canvas(body,bg=DARK,highlightthickness=0,width=1,height=1)
         self.canvas.pack(side='left',fill='both',expand=True)
         self.canvas.bind('<Configure>',self.redraw)
         self.canvas.bind('<Button-1>',lambda e:self.toggle())
-        self.track=tk.Canvas(w,bg=NAVY,highlightthickness=0,height=85,cursor='hand2')
+        self.track=tk.Canvas(w,bg='#101725',highlightthickness=0,height=92,cursor='hand2')
         self.track.pack(fill='x')
         self.track.bind('<Configure>',self.draw_track)
         self.track.bind('<Button-1>',self.down)
@@ -128,33 +121,33 @@ class Preview:
         button(row,tr('全片'),lambda:self.zoom(0),side='right')
         button(row,'＋',lambda:self.zoom(2),side='right')
         button(row,'－',lambda:self.zoom(.5),side='right')
-        self.sound=tk.Checkbutton(row,text=tr('原声'),variable=self.audio,command=self.audio_toggle,
-                                  bg=BG,activebackground=BG,fg=INK,font=(FONT,10),state='disabled')
+        self.sound=ttk.Checkbutton(row,style="Dark.TCheckbutton",text='  '+tr('原声'),variable=self.audio,command=self.audio_toggle,
+                                  state='disabled')
         self.sound.pack(side='right',padx=8)
-        row=bar(BG,2)
+        row=bar(BG,1)
         self.entries=[]
         for key,var,title in [('a',self.a,tr('设为起点  I')),('b',self.b,tr('设为终点  O'))]:
             tk.Frame(row,bg=BG,width=16).pack(side='left')
             button(row,title,lambda k=key:self.mark(k))
-            field=ttk.Entry(row,textvariable=var,width=14,font=('Consolas',11))
-            field.pack(side='left',ipady=5)
+            field=ttk.Entry(row,style='Dark.TEntry',textvariable=var,width=12,font=(ui.MONO,11))
+            field.pack(side='left')
             field.bind('<Return>',lambda e,k=key:self.goto(k))
             self.entries.append(field)
             var.trace_add('write',self.changed)
         button(row,tr('重置本段'),self.reset,side='right')
         if not self.compressed:
-            self.policy=ttk.Combobox(row,values=app.snap.cget('values'),state='readonly',width=17,font=(FONT,9))
+            self.policy=ttk.Combobox(row,style="Dark.TCombobox",values=app.snap.cget('values'),state='readonly',width=17,font=(FONT,9))
             self.policy.current(self.snap)
             self.policy.pack(side='right',padx=10)
             self.policy.bind('<<ComboboxSelected>>',self.change_snap)
         else:label(row,tr('按视频帧剪辑并压缩'),SOFT).pack(side='right',padx=10)
-        row=bar(BG,6)
+        row=bar(BG,5)
         self.plan_label=label(row,self.plan,TEAL,(FONT,10,'bold'),anchor='w')
         button(row,tr('试看末尾 3 秒'),lambda:self.play_bounds(True),side='right')
         button(row,tr('播放实际选段'),self.play_bounds,side='right')
         self.plan_label.pack(side='left',padx=16,fill='x',expand=True)
         self.plan_label.bind('<Configure>',lambda e:self.plan_label.config(wraplength=max(100,e.width-6),justify='left'))
-        row=bar('#e2ebf1',7)
+        row=bar(NAVY,9)
         multi=len(app.paths)>1 or any(p.is_dir() for p in app.paths)
         self.apply_button=button(row,tr('应用到整批') if multi else tr('应用剪点'),self.apply,True,side='right')
         self.apply_button.config(state='disabled')
@@ -220,7 +213,7 @@ class Preview:
                     width,height=msg['dimensions']
                     self.meta.set(f"{msg['codec'].upper()}   ·   {width} × {height}   ·   {self.fps:.2f} fps")
                     if msg['audio']:self.sound.config(state='normal')
-                    else:self.sound.config(text=tr('无音轨'))
+                    else:self.sound.pack_forget()
                     try:t=parse_clock(self.a.get(),0)
                     except ValueError:t=0
                     self.seek(min(t,self.dur))
@@ -292,12 +285,12 @@ class Preview:
         w=c.winfo_width()
         if w<80:return
         self.timer.set(clock(self.pos)+'  /  '+clock(self.dur))
-        draw=lambda x,y,t,anchor='center':c.create_text(x,y,text=t,fill='#c1d4e4',font=('Consolas',9),anchor=anchor)
+        draw=lambda x,y,t,anchor='center':c.create_text(x,y,text=t,fill=SOFT,font=('Consolas',9),anchor=anchor)
         for j in range(41):
             x=22+(w-44)*j/40
-            c.create_line(x,22 if j%10==0 else 26,x,31,fill='#62819c')
+            c.create_line(x,22 if j%10==0 else 26,x,31,fill='#526482')
             if j%10==0:draw(x,12,clock(self.seconds(x)),'w' if j==0 else 'e' if j==40 else 'center')
-        c.create_rectangle(22,35,w-22,48,fill='#435c75',width=0)
+        c.create_rectangle(22,33,w-22,51,fill='#303d55',width=0)
         a,b=self.request()
         def band(x,y,top,bot,color):
             lo,hi=max(x,self.left),min(y,self.right)
@@ -306,24 +299,24 @@ class Preview:
             if i==self.active:continue
             try:
                 l,r=time_range(lo,hi)
-                band(l,self.dur if r is None else r,35,48,'#237872')
+                band(l,self.dur if r is None else r,33,51,'#28786f')
             except ValueError:pass
-            if self.results and not isinstance(self.results[i],str):band(*self.results[i],53,57,'#b28952')
-        band(a,b,35,48,'#099c90')
-        if self.bounds:band(*self.bounds,53,57,GOLD)
+            if self.results and not isinstance(self.results[i],str):band(*self.results[i],56,59,'#b28952')
+        band(a,b,33,51,'#169588')
+        if self.bounds:band(*self.bounds,56,59,GOLD)
         for t,symbol in ((a,'I'),(b,'O')):
             if not self.visible(t):continue
             x=self.pixel(t)
-            c.create_rectangle(x-6,30,x+6,52,fill=MINT,width=0)
+            c.create_rectangle(x-7,29,x+7,54,fill=MINT,width=0)
             c.create_text(x,41,text=symbol,font=('Consolas',10,'bold'),fill=NAVY)
         if self.visible(self.pos):
             x=self.pixel(self.pos)
-            c.create_line(x,23,x,62,fill='white',width=2)
+            c.create_line(x,22,x,65,fill='white',width=2)
             c.create_polygon(x-5,21,x+5,21,x,29,fill='white')
         for x,col,title in [(22,MINT,tr('指定区间')),(124,GOLD,tr('实际区间'))]:
-            c.create_rectangle(x,70,x+18,74,fill=col,width=0)
-            draw(x+23,72,title,'w')
-        if w>=780:draw(w-22,72,tr('滚轮缩放    空格播放 / 暂停    ← → 逐帧    Shift + ← → 跳 5 秒'),'e')
+            c.create_rectangle(x,76,x+18,80,fill=col,width=0)
+            draw(x+23,78,title,'w')
+        if w>=780:draw(w-22,78,tr('滚轮缩放    空格播放 / 暂停    ← → 逐帧    Shift + ← → 跳 5 秒'),'e')
 
     def request(self):
         try:return parse_clock(self.a.get(),0),parse_clock(self.b.get(),self.dur)
@@ -455,7 +448,7 @@ class Preview:
         self.plan.set(tr('正在定位剪点…'))
         self.pending=self.win.after(200,self.calculate)
     def problem(self,s):
-        self.plan_label.config(fg='#9e5117')
+        self.plan_label.config(fg=GOLD)
         self.plan.set(s)
     def refresh_list(self):
         self.summary.set(tr('{0} 段   ·   编辑第 {1} 段', len(self.parts), self.active + 1))
@@ -559,7 +552,7 @@ class Preview:
             except ValueError as exc:self.inputs.append(str(exc))
         self.write(op='plan',id=self.pid,trims=self.inputs,compress=self.compressed)
     def apply(self):
-        if not self.bounds or self.apply_button['state']=='disabled':return
+        if not self.bounds or self.apply_button.instate(['disabled']):return
         self.app.begin.set(self.parts[0][0].strip() or '00:00:00')
         self.app.until.set(self.parts[0][1].strip())
         self.app.segments=list(self.parts) if len(self.parts)>1 else []

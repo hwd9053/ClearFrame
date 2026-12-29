@@ -17,7 +17,7 @@ import i18n
 
 def window():
     user = ctypes.windll.user32
-    title = i18n.ENGLISH['ClearFrame 1.10   /   视频压缩与剪辑']
+    title = i18n.ENGLISH['ClearFrame 1.11   /   视频压缩与剪辑']
     (code / 'language.json').write_text('"en"')
     assert not user.FindWindowW(None, title)
     subprocess.run([app / 'ClearFrame.exe'], check=True, timeout=10)

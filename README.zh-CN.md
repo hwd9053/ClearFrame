@@ -4,7 +4,7 @@
 
 **Windows 本地视频压缩与无损剪辑工具。** 批量压缩前，先试压一小段，看看画质如何、能省多少空间。只想剪辑时，可以连续预览多个片段，直接合并，无需重新编码。
 
-[**下载 Windows x64 免安装版 ZIP**](https://github.com/hwd9053/ClearFrame/releases/download/v1.10.0/ClearFrame-1.10.0-Windows-x64.zip) · [发布说明](https://github.com/hwd9053/ClearFrame/releases/tag/v1.10.0) · [快速开始](#快速开始) · [试压示例](#哪些视频值得压缩)
+[**下载 Windows x64 免安装版 ZIP**](https://github.com/hwd9053/ClearFrame/releases/download/v1.11.0/ClearFrame-1.11.0-Windows-x64.zip) · [发布说明](https://github.com/hwd9053/ClearFrame/releases/tag/v1.11.0) · [快速开始](#快速开始) · [试压示例](#哪些视频值得压缩)
 
 ![ClearFrame 添加第二段、设置终点并连续预览两段画面的操作演示](docs/images/trim-zh-CN.gif)
 
@@ -22,7 +22,7 @@
 
 ## 选择处理方式
 
-“压缩视频”和“剪辑视频”可以独立勾选。
+**压缩视频** 和 **剪辑视频** 可以单独或同时勾选。打开 **更多设置** 可以调整封装、成片命名和同名文件处理方式。仅剪辑时会隐藏编码选项，保留原封装。
 
 | 你的目标 | 压缩视频 | 剪辑视频 | 导出结果 |
 | --- | :---: | :---: | --- |
@@ -36,7 +36,7 @@
 
 **Windows 10 / 11 x64** · 简体中文与英文界面 · [MITNC-1.1](LICENSE)
 
-1. [下载免安装版 ZIP](https://github.com/hwd9053/ClearFrame/releases/download/v1.10.0/ClearFrame-1.10.0-Windows-x64.zip)，**完整解压**到可写目录。升级时请解压到新目录。
+1. [下载免安装版 ZIP](https://github.com/hwd9053/ClearFrame/releases/download/v1.11.0/ClearFrame-1.11.0-Windows-x64.zip)，**完整解压**到可写目录。升级时请解压到新目录。
 2. 双击 **ClearFrame.exe**，保留同目录的 `app` 和 `runtime` 文件夹。无需另装 Python。
 3. 点击 **添加视频** 或 **添加文件夹**。建议先用一段短视频试试，确认输出目录和播放效果后再批量处理。
 
@@ -51,7 +51,7 @@
 
 ClearFrame 保留原片，默认将结果保存到 `ClearFrame_Output`，遇到同名文件默认跳过。
 
-**界面语言** · ClearFrame 1.10 首次启动时跟随 Windows 显示语言，中文系统默认简体中文，其他系统默认英文。在主窗口空闲时，使用右上角的下拉菜单选择 **简体中文** 或 **English**。切换立即生效，下次启动沿用选择。已有任务记录和报告保留原语言。
+**界面语言** · ClearFrame 1.11 首次启动时跟随 Windows 显示语言，中文系统默认简体中文，其他系统默认英文。在主窗口空闲时，使用右上角的下拉菜单选择 **简体中文** 或 **English**。切换立即生效，下次启动沿用选择。已有任务记录和报告保留原语言。
 
 ## 多段剪辑示例
 

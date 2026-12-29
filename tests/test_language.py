@@ -125,3 +125,51 @@ class WindowTests(unittest.TestCase):
                 self.assertEqual((app.begin.get(), app.until.get()), app.segments[0])
             app.lock(True)
             self.assertEqual(str(app.languages.cget('state')), 'disabled')
+
+    def test_compact_layout_and_controls_after_stop(self):
+        import tkinter as tk
+        from ClearFrame import Window
+        try:
+            root = tk.Tk()
+        except tk.TclError as exc:
+            self.skipTest(str(exc))
+        self.addCleanup(root.destroy)
+        self.addCleanup(i18n.set_language, i18n.language())
+        with patch('ClearFrame.threading.Thread'), patch.object(i18n, 'saved_language', return_value='en'), \
+                patch.object(i18n, 'save_language'):
+            app = Window(root)
+            app.event(dict(backend='python.exe', ff=None, gpu='av1_nvenc'))
+            root.geometry('960x650')
+            root.update_idletasks()
+            self.assertTrue(app.encoderbar.winfo_ismapped())
+            self.assertFalse(app.options.winfo_ismapped())
+            app.more.invoke()
+            app.conflict.current(1)
+            app.naming.current(2)
+            app.trim.set(True)
+            app.compress.set(False)
+            app.mode_changed()
+            root.update_idletasks()
+            self.assertTrue(app.conflict.winfo_ismapped())
+            self.assertFalse(app.encoderbar.winfo_ismapped())
+            self.assertFalse(app.naming.winfo_ismapped())
+            self.assertGreaterEqual(app.view_button.winfo_width(), app.view_button.winfo_reqwidth())
+            app.languages.current(1)
+            app.change_language()
+            app.compress.set(True)
+            app.mode_changed()
+            root.update_idletasks()
+            self.assertTrue(app.options.winfo_ismapped())
+            self.assertEqual(app.conflict.current(), 1)
+            self.assertEqual(app.naming.current(), 2)
+            self.assertGreater(app.table.winfo_height(), 45)
+            app.cancel = Mock()
+            for _ in range(2):
+                app.lock(True)
+                self.assertTrue(app.stopbutton.instate(['!disabled']))
+                self.assertTrue(app.more.instate(['disabled']))
+                app.stopbutton.invoke()
+                self.assertTrue(app.stopbutton.instate(['disabled']))
+                app.lock(False)
+                self.assertFalse(app.stopbutton.winfo_manager())
+            self.assertEqual(app.cancel.touch.call_count, 2)
