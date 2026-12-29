@@ -7,6 +7,9 @@ import av, hashlib
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from i18n import tr
 import i18n
+import quality
+
+smart=False
 from clocktext import clock
 
 EXT = {'.mp4','.mkv','.mov','.m4v','.avi','.webm','.mts','.ts','.m2ts','.flv','.wmv','.mpg','.mpeg'}
@@ -268,7 +271,7 @@ def all_frames(container,expected_aux):
             aux+=1
     if aux!=expected_aux: raise Skip(tr('音频或字幕包数量不符'))
 
-def compare(src,out,info,segment=None,shots=None,expected_aux=None):
+def compare(src,out,info,segment=None,shots=None,expected_aux=None,ssim=False):
     """Frame alignment, decoded length and sampled SSIM. Both clips decode to EOF."""
     dur,first,_,_,fps,origin=info
     begin,length=segment or (first,dur)
@@ -298,12 +301,12 @@ def compare(src,out,info,segment=None,shots=None,expected_aux=None):
                 progress(tr('复核帧数与画质  {0:.1f}%', min(100, (a.time - first) / dur * 100)))
                 tick=time.monotonic()+.5
             aligned=True
-            if ff and not shots:continue
+            if ff and not ssim and not shots:continue
             if shots and a.time>=begin+length*.5:
                 a.to_image().save(str(shots)+tr('_A_原帧.png'))
                 b.to_image().save(str(shots)+tr('_B_压缩.png'))
                 shots=None
-            if ff:continue
+            if ff and not ssim:continue
             for frame in (a,b):
                 frame.time_base=Fraction(1,1000)
                 frame.pts=n
@@ -320,38 +323,106 @@ def compare(src,out,info,segment=None,shots=None,expected_aux=None):
             l.push(a)
             r.push(b)
             scores.append(float(sink.pull().metadata['lavfi.ssim.All']))
-        if ff and aligned:return None
+        if ff and not ssim and aligned:return None
         if not scores: raise Skip(tr('没有有效评分'))
         return sum(scores)/len(scores)
 
-def vmaf(src,out,info,segment=None,both=False):
-    # Feed aligned frame indices, independent of the Matroska millisecond time base.
-    start,length=segment or (0,info[0])
-    step=max(1,round(info[4]/(8 if segment or info[0]<15 else 2)))
-    fil=f"select='not(mod(n,{step}))',settb=AVTB,setpts=N*40000"
-    graph=f'[0:v:0]{fil}[dis];[1:v:0]{fil}[ref];[dis][ref]libvmaf=n_threads=4:shortest=1'
-    args=[ff,'-hide_banner','-nostdin','-nostats']
-    if segment and both: args+=['-ss',str(start),'-t',str(length)]
-    args+=['-i',str(out)]
-    if segment:
-        with av.open(str(src)) as source:
-            seek_seconds=max(0.,start-(source.start_time or 0)/av.time_base)
-        args+=['-ss',str(seek_seconds),'-t',str(length)]
-    args+=['-i',str(src),'-filter_complex',graph,'-an','-sn','-f','null','-']
-    with subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,
-                          creationflags=0x08000000) as p:
-        try:
-            while True:
-                check()
-                try:
-                    log=p.communicate(timeout=.3)[1].decode(errors='replace')
-                    break
-                except subprocess.TimeoutExpired: pass
-        finally:
-            if p.poll() is None: p.kill()
-    m=re.findall(r'VMAF score:\s*([0-9.]+)',log)
-    if p.returncode or not m: raise RuntimeError(tr('VMAF 计算失败 ')+log[-320:])
-    return float(m[-1])
+def scene_plan(src,info,regular):
+    dur,first=info[:2]
+    if dur<15:return []
+    count=min(24,max(8,int(dur/30)))
+    probes=[]
+    with av.open(str(src)) as f:
+        v=f.streams.video[0]
+        v.thread_type='AUTO'
+        v.thread_count=4
+        for i in range(count):
+            check()
+            start=first+(dur-2)*i/(count-1)
+            if any(start<t+span and t<start+2 for t,span in regular):continue
+            progress(tr('分析运动、纹理与暗部 {0}/{1}',i+1,count))
+            images=[]
+            for frame in interval(f,start+.75,.5,False):
+                if images and frame.time<start+1:continue
+                small=frame.reformat(width=160,height=90,format='gray')
+                plane=small.planes[0]
+                buf=memoryview(plane)
+                images.append(b''.join(buf[j*plane.line_size:j*plane.line_size+160] for j in range(90)))
+                if len(images)==2:break
+            if len(images)==2:probes.append((start,quality.features(*images)))
+    return quality.challenges(probes,regular)
+
+
+def trial_pairs(src,out,seg):
+    with av.open(str(src)) as a,av.open(str(out)) as b:
+        check_geometry(a.streams.video[0],b.streams.video[0],tr('样片'))
+        for i,(ref,dis) in enumerate(zip_longest(frames(a,*seg),b.decode(video=0))):
+            check()
+            if ref is None or dis is None or dis.is_corrupt or dis.time is None or ref.time is None:
+                raise Skip(tr('解码帧数或完整性不符'))
+            if not i:offset=dis.time-ref.time
+            if abs(dis.time-ref.time-offset)>.005:raise Skip(tr('帧时间戳不匹配'))
+            yield ref,dis
+
+
+def review_pairs(a,b,start,length,offset,fps):
+    right=interval(b,start+offset-.012,length+.024,False)
+    dst=next(right,None)
+    last=None
+    try:
+        for ref in interval(a,start,length,False):
+            t=ref.time
+            while dst is not None and dst.time<t+offset-.005:
+                if last is not None:raise Skip(tr('抽查范围内有额外帧'))
+                dst=next(right,None)
+            if dst is None or abs(dst.time-t-offset)>.005:raise Skip(tr('抽查时间轴未对齐'))
+            if last is None and t-start>max(.2,2/fps):raise Skip(tr('抽查起点不完整'))
+            last=t
+            yield ref,dst
+            dst=next(right,None)
+        if last is None or start+length-last>max(.2,2/fps):
+            raise Skip(tr('片段不完整'))
+        if dst is not None and dst.time<start+length+offset-.005:
+            raise Skip(tr('抽查范围内有额外帧'))
+    finally:right.close()
+
+
+def vmaf(pairs,fps,origin):
+    try:
+        return quality.measure(pairs,fps,ff,origin,check)
+    except (ValueError,KeyError,TypeError,StopIteration,OSError,av.error.FFmpegError) as exc:
+        raise Skip(tr('VMAF 计算失败 ')+str(exc)[:160]) from exc
+    finally:pairs.close()
+
+
+def diagnostics(results,phase):
+    low=min(results,key=lambda x:x.worst)
+    p5=min(x.p5 for x in results)
+    return {phase+'_p5':round(p5,4),phase+'_worst':round(low.worst,4),phase+'_at':round(low.at,3)}
+
+
+def vmaf_review(src,out,info,offset,extra,target,origin,strict):
+    dur,first,_,_,fps,_=info
+    plan=quality.review_plan(dur,windows(dur),[(t-first,n) for t,n in extra],strict)
+    results=[]
+    with av.open(str(src)) as a,av.open(str(out)) as b:
+        for f in (a,b):
+            f.streams.video[0].thread_type='AUTO'
+            f.streams.video[0].thread_count=4
+        for pos,length in plan:
+            check()
+            progress(tr('连续帧 VMAF  {0}/{1}',len(results)+1,len(plan)))
+            score=vmaf(review_pairs(a,b,first+pos,length,offset,fps),fps,origin)
+            results.append(score)
+            send(review_samples=' | '.join(f'{tm+first-origin:.2f}s {s.mean:.4f}' for (tm,_),s in zip(plan,results)),
+                 **diagnostics(results,'review'))
+            if smart and not score.passes(target):
+                send(score=round(score.mean,5),score_origin=tr('未达标片段均分'))
+                raise Skip(tr('局部画质未达标 · {0:.2f}s  VMAF {1:.2f} / P5 {2:.2f} / 1s {3:.2f}',
+                              score.at,score.mean,score.p5,score.worst))
+    send(score_origin=tr('成片分段均分'))
+    return sum(x.mean for x in results)/len(results)
+
 
 def verify_sync(out,edges,first,offset):
     # Compare the first and last packet of each copied track against video time.
@@ -478,7 +549,7 @@ def sampled(src,out,info,offset):
                 if dst is None or abs(dst.time-t-offset)>.005:raise Skip(tr('抽查时间轴未对齐'))
                 if last is None and t-start>max(.2,2/fps):raise Skip(tr('抽查起点不完整'))
                 last=t
-                if j%max(1,round(fps/6))==0 and not ff:
+                if j%max(1,round(fps/6))==0:
                     for frame in (ref,dst):
                         frame.time_base=Fraction(1,1000)
                         frame.pts=j
@@ -499,18 +570,13 @@ def sampled(src,out,info,offset):
             if last is None or start+length-last>max(.2,2/fps) or (tail and dst is not None):
                 raise Skip(tr('片段不完整'))
             right.close()
-            if ff:
-                # Seek relative to each container's own timeline.
-                if abs(offset)>.001 or abs(first)>.001 or abs(a.start_time or 0)>1000 or abs(b.start_time or 0)>1000:
-                    raise Skip(tr('VMAF 需要严格时间轴复核'))
-                local=[vmaf(src,out,info,(pos,length),both=True)]
             if not local:raise Skip(tr('抽查无有效帧'))
             values.append(sum(local)/len(local))
             send(review_samples=' | '.join(f'{tm:.2f}s {score:.5f}' for (tm,_),score in zip(plan,values)))
     return sum(values)/len(values)
 
 REVIEWS={'fast':'快速','standard':'标准','strict':'严格'}
-def review_file(src,out,counts,info,review,target):
+def review_file(src,out,counts,info,review,target,extra,origin):
     started=time.perf_counter()
     kind=tr(REVIEWS[review])
     try:
@@ -520,6 +586,11 @@ def review_file(src,out,counts,info,review,target):
         if review=='fast':
             send(score_origin=tr('试压最低分（成片未评分）'))
             return None
+        if ff:
+            if review=='strict' or info[0]<25:
+                if review=='standard':kind=tr('标准（短片全检）')
+                compare(src,out,info,expected_aux=counts[1])
+            return vmaf_review(src,out,info,offset,extra,target,origin,review=='strict')
         if review=='standard' and info[0]>=25:
             try:
                 value=sampled(src,out,info,offset)
@@ -536,9 +607,6 @@ def review_file(src,out,counts,info,review,target):
         elif review=='standard':
             kind=tr('标准（短片全检）')
         value=compare(src,out,info,expected_aux=counts[1])
-        if ff:
-            progress(tr('全片抽帧 VMAF'))
-            value=vmaf(src,out,info)
         send(score_origin=tr('全片抽帧均分'))
         return value
     finally:
@@ -603,6 +671,7 @@ def handle(src,root,trial,target,minimum,cap=44,force=False,container='auto',nam
     mode='ICQ' if codec.endswith('_qsv') else 'CQ'
     progress(tr('分析视频'))
     info=inspect(src)
+    origin=info[1]
     cut=None
     named=src
     if trim:
@@ -614,9 +683,12 @@ def handle(src,root,trial,target,minimum,cap=44,force=False,container='auto',nam
     send(planned=str(dest),container=ext.upper())
     dur,first,abr,label,fps,origin=info
     send(media=label,seconds=round(dur,2),mbps=round(size*8/dur/1e6,2))
-    segments=sample_plan(dur,first)
-    length=segments[0][1]
-    if not cut:abr=audio_rate(src,segments,abr)
+    regular=sample_plan(dur,first)
+    extra=scene_plan(src,info,regular) if smart else []
+    segments=regular+extra
+    if not cut:abr=audio_rate(src,regular,abr)
+    if ff:send(vmaf_backend='PyAV' if ff=='pyav' else 'FFmpeg',smart_mode=smart,
+               challenges=' | '.join(f'{t-origin:.2f}s' for t,_ in extra))
     send(audio_kbps=round(abr/1000),samples=len(segments),encoder=codec,cap=cap)
     root.mkdir(parents=True,exist_ok=True)
     if shutil.disk_usage(root).free<128*1024**2: raise Skip(tr('可用空间不足 128 MB'))
@@ -624,37 +696,73 @@ def handle(src,root,trial,target,minimum,cap=44,force=False,container='auto',nam
         scratch=Path(tmp)
         best=None
         lo,hi=14,cap
+        # SSIM only orders the VMAF search. Never reject a setting on SSIM alone.
+        seed=min(28,cap)
+        cache={}
+        if smart:
+            lower,upper=lo,hi
+            for _ in range(3):
+                check()
+                progress(tr('SSIM 初筛  {0} {1}',mode,seed))
+                probe=scratch/f'probe{seed}.{ext}'
+                transcode(src,probe,seed,info,regular[0])
+                hint=compare(src,probe,info,regular[0],ssim=True)
+                cache[seed]=probe
+                if hint>=.99:lower=seed+1
+                else:upper=seed-1
+                if lower>upper:break
+                seed=(lower+upper)//2
+        order=list(range(len(regular),len(segments)))+list(range(len(regular)))
         history=[]
         while lo<=hi:
             check()
-            cq=28 if not history else (lo+hi+1)//2
-            clips=[]
+            cq=seed if not history else (lo+hi+1)//2
+            clips={}
             scores=[]
-            for j,seg in enumerate(segments,1):
+            details=[]
+            passed=True
+            for j,index in enumerate(order,1):
+                seg=segments[index]
                 progress(tr('试压 {0} {1}  ·  {2}/{3}', mode, cq, j, len(segments)))
-                out=scratch/f'CQ{cq}_{j}.{ext}'
-                transcode(src,out,cq,info,seg)
-                clips.append(out)
-                sc=compare(src,out,info,seg)
-                if ff: sc=vmaf(src,out,info,seg)
+                if index==0 and cq in cache:
+                    out=cache.pop(cq)
+                else:
+                    out=scratch/f'CQ{cq}_{index}.{ext}'
+                    transcode(src,out,cq,info,seg)
+                clips[index]=out
+                if ff:
+                    result=vmaf(trial_pairs(src,out,seg),fps,origin)
+                    details.append(result)
+                    sc=result.mean
+                    passed=result.passes(target) if smart else sc>=target
+                else:
+                    sc=compare(src,out,info,seg)
+                    passed=sc>=target
                 scores.append(sc)
-                if sc<target: break
+                if not passed:break
             value=min(scores)
-            passed=value>=target
+            stats=diagnostics(details,'trial') if details else {}
             label=tr('未达标')
-            if len(clips)==len(segments):
-                estimated=sum(p.stat().st_size for p in clips)*dur/(length*len(clips))+abr*dur/8
-                if passed:
-                    label=(tr('预计节省 {0:.1f}%', 100 * (1 - estimated / size)) if estimated<size else tr('预计增大 {0:.1f}%', 100 * (estimated / size - 1)))
-                    if best is None or estimated<best[0]: best=estimated,cq,value,clips
+            if passed:
+                video_bytes=sum(clips[k].stat().st_size for k in range(len(regular)))
+                estimated=video_bytes*dur/sum(n for _,n in regular)+abr*dur/8
+                label=(tr('预计节省 {0:.1f}%', 100 * (1 - estimated / size)) if estimated<size else tr('预计增大 {0:.1f}%', 100 * (estimated / size - 1)))
+                if best is None or estimated<best[0]:
+                    if best:
+                        for old in best[3]:old.unlink(missing_ok=True)
+                    best=estimated,cq,value,[clips[k] for k in range(len(segments))],stats
+            if smart:
+                label+=f"  P5 {stats['trial_p5']:.2f} · 1s {stats['trial_worst']:.2f} @ {stats['trial_at']:.2f}s"
             history.append(f'{mode} {cq}    {value:.5f}    {label}')
-            send(cq=cq,score=round(value,5),history=' | '.join(history))
+            send(cq=cq,score=round(value,5),history=' | '.join(history),**stats)
             if passed: lo=cq+1
             else: hi=cq-1
-            for clip in clips:
+            for clip in clips.values():
                 if not best or clip not in best[3]: clip.unlink(missing_ok=True)
         if best is None: raise Skip(tr('{0} 14–{1} 未找到达标档位', mode, cap))
-        estimated,cq,value,clips=best
+        estimated,cq,value,clips,stats=best
+        for probe in cache.values():probe.unlink(missing_ok=True)
+        if stats:send(**stats)
         gain=100*(1-estimated/size)
         send(cq=cq,score=round(value,5),gain=round(gain,1),estimated=int(estimated),trial_score=round(value,5),score_origin=tr('试压最低分'))
         if trial:
@@ -684,7 +792,7 @@ def handle(src,root,trial,target,minimum,cap=44,force=False,container='auto',nam
         send(gain=round(gain,1),actual=actual)
         if not partial and actual>size:raise Skip(tr('实际增大，未保存成片'))
         if not partial and (gain<minimum or actual>=size): raise Skip(tr('实际节省不足'))
-        value=review_clip(src,out,counts,info,cut) if cut else review_file(src,out,counts,info,review,target)
+        value=review_clip(src,out,counts,info,cut,extra,target,origin) if cut else review_file(src,out,counts,info,review,target,extra,origin)
         if value is not None:
             send(score=round(value,5))
             if not value>=target: raise Skip(tr('成片抽帧均分未达标'))
@@ -930,7 +1038,7 @@ def cut_params(src,trim,info):
     send(video_start=round(float(start),6),timeline_shift=round(float(-start),6),size=size)
     return (dur,float(start),round(audio*8/dur),info[3],info[4],start),suffix,size,(start,stop)
 
-def review_clip(src,out,counts,info,cut):
+def review_clip(src,out,counts,info,cut,extra,target,origin):
     started=time.perf_counter()
     progress(tr('复核选段帧数、音轨与画质'))
     try:
@@ -951,7 +1059,7 @@ def review_clip(src,out,counts,info,cut):
         verify_sync(out,counts[2],info[1],offset)
         seg=info[1],info[0]
         value=compare(src,out,info,segment=seg,expected_aux=counts[1])
-        if ff:value=vmaf(src,out,info,segment=seg)
+        if ff:return vmaf_review(src,out,info,offset,extra,target,origin,True)
         send(score_origin=tr('选段抽帧均分'))
         return value
     finally:send(review_done=tr('选段全检'),review_seconds=round(time.perf_counter()-started,3))
@@ -1141,6 +1249,13 @@ def joined_job(src,folder,trims,job):
                 parts.append((path,first.pts*first.time_base,b-a))
             rows.append(row)
         if rows:
+            if ff:
+                for phase in ('trial','review'):
+                    low=min(rows,key=lambda x:x[phase+'_worst'])
+                    send(**{phase+'_p5':min(x[phase+'_p5'] for x in rows),
+                            phase+'_worst':low[phase+'_worst'],phase+'_at':low[phase+'_at']})
+                send(smart_mode=smart,vmaf_backend=rows[0]['vmaf_backend'],
+                     challenges=' | '.join(x['challenges'] for x in rows if x['challenges']))
             size=sum(x['size'] for x in rows)
             send(size=size,score=min(x['score'] for x in rows),metric='VMAF' if ff else 'SSIM',target=job['target'],
                  cq=tr('分段'),score_origin=tr('各段成片最低均分'),part_scores=' | '.join(
@@ -1184,11 +1299,13 @@ def scan(paths,root):
             yield p,root
 
 def main(job):
-    global codec,cancel,ff,send
+    global codec,cancel,ff,send,smart
     i18n.set_language(job.get('language','zh'))
     codec=job['codec']
-    cancel=Path(job['cancel'])
+    cancel=Path(job['cancel']).resolve()
     ff=job.get('ff')
+    smart=bool(job.get('smart') and job.get('compress',True))
+    if smart and not ff:raise ValueError(tr('智能模式需要 libvmaf'))
     target=job['target']
     root=Path(job['root']).resolve()
     paths=[Path(x).resolve() for x in job['paths']]
@@ -1216,9 +1333,10 @@ def main(job):
     send(total=len(tasks),report=str(report))
     emit=send
     keys='file media seconds mbps size metric target cq score estimated actual gain state result encoder cap audio_kbps samples history encode_seconds container planned trial_score review_mode review_done review_seconds score_origin review_samples review_reason sar dar out_sar out_dar video_start timeline_shift out_video_start sync_result sync_error_ms operation requested cut_start cut_end original_seconds source_size copy_verified cut_range part_scores segment_index'.split()
+    keys+='smart_mode vmaf_backend challenges trial_p5 trial_worst trial_at review_p5 review_worst review_at'.split()
     with report.open('x',encoding='utf-8-sig',newline='') as stream:
         writer=csv.writer(stream)
-        writer.writerow(tr('源文件 编码与分辨率 秒 Mbps 原片或选段字节 指标 目标 CQ或ICQ 得分 估算字节 成片字节 节省百分比 状态 输出 目标编码 参数上限 音频kbps 样本数 试压明细 整片转码秒数 封装 目标成片 试压最低分 复核模式 执行方式 复核秒数 得分来源 抽查片段 升级原因 原片SAR 原片DAR 成片SAR 成片DAR 原视频起点秒 统一平移秒 成片视频起点秒 原轨道相对视频起点 首尾最大变化毫秒 操作 指定区间 实际起点 实际终点 原片时长 原文件字节 码流一致 实际区间 分段档位和得分 片段序号').split())
+        writer.writerow(tr('源文件 编码与分辨率 秒 Mbps 原片或选段字节 指标 目标 CQ或ICQ 得分 估算字节 成片字节 节省百分比 状态 输出 目标编码 参数上限 音频kbps 样本数 试压明细 整片转码秒数 封装 目标成片 试压最低分 复核模式 执行方式 复核秒数 得分来源 抽查片段 升级原因 原片SAR 原片DAR 成片SAR 成片DAR 原视频起点秒 统一平移秒 成片视频起点秒 原轨道相对视频起点 首尾最大变化毫秒 操作 指定区间 实际起点 实际终点 原片时长 原文件字节 码流一致 实际区间 分段档位和得分 片段序号').split()+tr('智能模式 VMAF引擎 挑战片段起点 试压P5 试压最弱一秒 试压最弱位置秒 成片P5 成片最弱一秒 成片最弱位置秒').split())
         for index,(src,folder,trim,k) in enumerate(tasks,1):
             check()
             row={}
@@ -1228,6 +1346,7 @@ def main(job):
                 emit(**values)
             send=record
             review=job.get('review','standard')
+            if smart and review=='fast':review='standard'
             send(file=str(src),index=index,stream_copy=not compress,fast_review=compress and not trims and review=='fast',segment_index=(f'{k}/{len(trims)}' if not joined and len(trims)>1 else ''))
             try:
                 if joined:state=joined_job(src,folder,trims,job)

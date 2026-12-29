@@ -58,11 +58,11 @@ assert 'ssim' in av.filter.filters_available
 for enc in dict.fromkeys((sys.argv[2],'av1_qsv','av1_nvenc','hevc_qsv','hevc_nvenc')):
     try:mod['test'](enc)
     except Exception:continue
-    print(enc)
+    print(enc, int('libvmaf' in av.filter.filters_available))
     break
 else:raise RuntimeError('No QSV / NVENC device')
 """
-            gpu=call([path,'-c',setup,HOME/'engine.py',preferred()]).splitlines()[-1]
+            gpu,native=call([path,'-c',setup,HOME/'engine.py',preferred()]).splitlines()[-1].split()
             if gpu not in ENCODERS:continue
             break
         except Exception as exc:err=str(getattr(exc,'output',exc))[-250:]
@@ -74,8 +74,9 @@ else:raise RuntimeError('No QSV / NVENC device')
                 return dict(backend=str(path),gpu=None,ff=None)
             except Exception:pass
         return dict(problem=err)
+    if native=='1':return dict(backend=str(path),gpu=gpu,ff='pyav')
     ff=None
-    for name in [HOME/'ffmpeg.exe',shutil.which('ffmpeg')]:
+    for name in [HOME/'ffmpeg.exe',HOME.parent/'ffmpeg.exe',shutil.which('ffmpeg')]:
         if name and Path(name).is_file():
             try:
                 if ' libvmaf ' in call([name,'-hide_banner','-filters']):
@@ -117,7 +118,7 @@ class Window:
         self.device=tk.StringVar(value=tr('检测硬件编码…'))
         self.summary=tk.StringVar(value='')
         self.note=tk.StringVar(value=tr('双击结果可打开样片目录或成片。原文件始终保留。'))
-        r.title(tr('ClearFrame 1.11   /   视频压缩与剪辑'))
+        r.title(tr('ClearFrame 1.12   /   视频压缩与剪辑'))
         r.configure(bg=BG)
         self.scale=ui.scale(r)
         if not r.winfo_ismapped():
@@ -130,7 +131,7 @@ class Window:
         header.pack(fill='x')
         ui.mark(header).pack(side='left',padx=(24,11),pady=14)
         self.label(header,'ClearFrame',17,NAVY,True).pack(side='left')
-        self.label(header,'1.11',9,MUTED).pack(side='left',padx=(8,0),pady=(5,0))
+        self.label(header,'1.12',9,MUTED).pack(side='left',padx=(8,0),pady=(5,0))
         self.languages=ttk.Combobox(header,values=i18n.LABELS,width=11,state='readonly',font=(FONT,10))
         self.languages.current(i18n.CODES.index(i18n.language()))
         self.languages.pack(side='right',padx=(16,24))
@@ -340,7 +341,7 @@ class Window:
         i18n.set_language(language)
         for child in self.r.winfo_children():child.destroy()
         self.build()
-        if self.ff:self.metric.configure(values=['SSIM','VMAF'])
+        if self.ff:self.metric.configure(values=['SSIM','VMAF',tr('智能')])
         for name,index in choices.items():
             getattr(self,name).current(index)
             if name=='metric':self.metric_change()
@@ -429,6 +430,13 @@ class Window:
         self.device_change()
         if not self.backend:self.codec.config(state='disabled')
     def show_review(self,*_):
+        if self.metric.current()==2:
+            if self.review.current()==0:self.review.current(1)
+            self.note.set(tr('智能 · SSIM 初筛，连续帧 VMAF 检查均分、P5 和最弱一秒。至少使用标准复核。'))
+            return
+        if self.metric.current()==1 and self.review.current()!=0:
+            self.note.set(tr('VMAF · 连续片段评分。严格复核还会逐帧核对时间戳。'))
+            return
         self.note.set([
             tr('快速 · 仅校验封装、轨道、时长、首帧和可用帧数。成片不重新评分，表中显示试压分。'),
             tr('标准 · 分散抽查片头、中间和片尾。短片或抽查异常时进行全片复核。'),
@@ -459,9 +467,10 @@ class Window:
         self.device.set(text+(tr('   ·   就绪') if enc==getattr(self,'probed',None) else tr('   ·   运行时检测')))
         self.table.heading('d',text='ICQ / CQ' if self.rows else ('ICQ' if enc.endswith('_qsv') else 'CQ'))
     def metric_change(self,*_):
-        v=self.metric.current()==1
+        v=self.metric.current()>0
         self.quality.configure(values=['94','95','96','97','98'] if v else ['0.980','0.985','0.990','0.992','0.995','0.997'])
         self.quality.current(2)
+        self.show_review()
     def addfiles(self):
         self.add(filedialog.askopenfilenames(filetypes=[(tr('视频'),'*.mp4 *.mkv *.mov *.avi *.m4v *.webm *.ts *.mts *.m2ts *.flv *.wmv *.mpg *.mpeg'),(tr('所有文件'),'*.*')]))
     def addfolder(self):
@@ -524,6 +533,14 @@ class Window:
             if row.get('part_scores'):cut+=tr('各段档位和评分\n')+row['part_scores'].replace(' | ','\n')+'\n'
             if row.get('stream_copy'):
                 cut+=tr('直拷验证    ')+(tr('轨道数据包一致') if row.get('copy_verified') else tr('未导出'))+'\n'
+        if row and row.get('vmaf_backend'):
+            cut+=tr('智能')+' · ' if row.get('smart_mode') else ''
+            cut+='VMAF · '+row['vmaf_backend']+'\n'
+            if row.get('challenges'):cut+=tr('挑战片段起点  ')+row['challenges']+'\n'
+            for key,title in [('trial',tr('试压评分')),('review',tr('成片评分'))]:
+                if key+'_p5' in row:
+                    cut+=tr('{0}    P5 {1:.2f} · 最弱一秒 {2:.2f} @ {3:.2f}s\n',title,
+                            row[key+'_p5'],row[key+'_worst'],row[key+'_at'])
         if row and not row.get('history'):
             return messagebox.showinfo(tr('处理明细'),Path(row['file']).name+'\n\n'+cut+row.get('state','')+'\n'+row.get('result',''))
         if not row:
@@ -627,7 +644,7 @@ class Window:
         if trims:self.note.set(tr('本批次使用同一组剪点。多段试压时会分别生成样片。'))
         job=dict(language=i18n.language(),trims=trims,join=self.join,compress=self.compress.get(),review=("fast","standard","strict")[self.review.current()],codec=ENCODERS[self.codec.current()],container=('auto','mp4','mkv')[self.container.current()],
                  naming=('codec','plain','device')[self.naming.current()],number=self.conflict.current()==1,target=float(self.quality.get()),minimum=int(self.minimum.get()[:-1]),
-                 cap=int(self.cap.get()),force=self.force.get(),ff=self.ff if self.metric.current()==1 else None,paths=list(map(str,self.paths)),trial=trial,root=self.out.get(),cancel=str(self.cancel))
+                 cap=int(self.cap.get()),force=self.force.get(),smart=self.metric.current()==2,ff=self.ff if self.metric.current()>0 else None,paths=list(map(str,self.paths)),trial=trial,root=self.out.get(),cancel=str(self.cancel))
         threading.Thread(target=self.worker,args=(job,),daemon=True).start()
     def worker(self,job):
         try:
@@ -670,7 +687,7 @@ class Window:
             self.mode_changed()
             self.device_change()
             self.status.set(tr('已就绪   ·   仅在本机处理'))
-            if self.ff:self.metric.configure(values=['SSIM','VMAF'])
+            if self.ff:self.metric.configure(values=['SSIM','VMAF',tr('智能')])
             return
         if 'problem' in d:
             self.probe_failed=True

@@ -17,7 +17,7 @@ import i18n
 
 def window():
     user = ctypes.windll.user32
-    title = i18n.ENGLISH['ClearFrame 1.11   /   视频压缩与剪辑']
+    title = i18n.ENGLISH['ClearFrame 1.12   /   视频压缩与剪辑']
     (code / 'language.json').write_text('"en"')
     assert not user.FindWindowW(None, title)
     subprocess.run([app / 'ClearFrame.exe'], check=True, timeout=10)
@@ -52,6 +52,15 @@ def media():
                 mux.mux(packet)
         for packet in v.encode(None):
             mux.mux(packet)
+    if 'libvmaf' in av.filter.filters_available:
+        import engine
+        engine.ff = 'pyav'
+        engine.cancel = Path.cwd() / 'cancel'
+        result = engine.vmaf(engine.trial_pairs(src, src, (0, 5)), 12., 0.)
+        assert result.passes(95), result
+        print('Bundled VMAF verified', result)
+    else:
+        print('VMAF requires external FFmpeg')
     cmd = [sys.executable, '-X', 'utf8']
     with subprocess.Popen(cmd + [code / 'preview_worker.py', src, 'en'],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE) as p:
