@@ -64,6 +64,7 @@ def tr(source, *args):
 
 
 ENGLISH = {
+    'VMAF 初筛  {0} {1}': 'VMAF probe  {0} {1}',
     '智能': 'Smart',
     '分析运动、纹理与暗部 {0}/{1}': 'Scanning motion, detail and shadows {0}/{1}',
     '连续帧 VMAF  {0}/{1}': 'Continuous VMAF  {0}/{1}',

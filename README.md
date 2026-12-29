@@ -4,7 +4,7 @@
 
 **Is a video worth compressing? Find out before encoding the entire file.** ClearFrame is a local video compressor for Windows. It tests short clips on your NVIDIA or Intel GPU and skips files that miss your quality or space-saving target. Batch encode to AV1 or H.265 (HEVC) with NVENC or QSV, or trim and join clips without re-encoding.
 
-[**Download for Windows x64 · Portable ZIP**](https://github.com/hwd9053/ClearFrame/releases/download/v1.11.0/ClearFrame-1.11.0-Windows-x64.zip) · [Release notes](https://github.com/hwd9053/ClearFrame/releases/tag/v1.11.0) · [Quick start](#quick-start) · [Real test results](#which-videos-are-worth-compressing)
+[**Download for Windows x64 · Portable ZIP**](https://github.com/hwd9053/ClearFrame/releases/download/v1.12.0/ClearFrame-1.12.0-Windows-x64.zip) · [Release notes](https://github.com/hwd9053/ClearFrame/releases/tag/v1.12.0) · [Quick start](#quick-start) · [Real test results](#which-videos-are-worth-compressing)
 
 ## Which videos are worth compressing?
 
@@ -42,9 +42,9 @@ All four scored above 0.990, yet both noisy outputs grew. This is why the size c
 ### How ClearFrame decides on a full encode
 
 1. **Sample the video.** Test the entire clip if it runs under 15 seconds. Otherwise take three 4-second samples at different points, or five for videos of 10 minutes or longer.
-2. **Check quality.** Choose SSIM or VMAF. At each CQ or ICQ setting, the lowest mean score among the clips must meet your target. One failing clip rules out that setting.
+2. **Check quality.** Choose SSIM, VMAF or Smart. At each CQ or ICQ setting, the lowest mean score among the clips must meet your target. One failing clip rules out that setting.
 3. **Estimate savings.** Choose the smallest estimated output among the settings tested that passed. Include audio in the estimate. By default, skip files predicted to save less than 20%.
-4. **Verify the result.** Check the actual file size against the savings target. Standard mode scores sections of the output and can escalate to strict verification. Strict mode decodes the whole file and scores sampled frames. Quick mode reuses the test score.
+4. **Verify the result.** Check the actual file size against the savings target. Standard scores selected sections. Strict also decodes the entire file. Quick reuses the test score and is available with standalone SSIM or VMAF.
 
 ## Choose a mode
 
@@ -62,7 +62,7 @@ Trimming alone needs no hardware encoder. Compression requires a GPU and driver 
 
 **Windows 10 / 11 x64** · English and Simplified Chinese · [MITNC-1.1](LICENSE)
 
-1. [Download the portable ZIP](https://github.com/hwd9053/ClearFrame/releases/download/v1.11.0/ClearFrame-1.11.0-Windows-x64.zip) and extract the **entire folder** to a writable location. For upgrades, use a fresh folder.
+1. [Download the portable ZIP](https://github.com/hwd9053/ClearFrame/releases/download/v1.12.0/ClearFrame-1.12.0-Windows-x64.zip) and extract the **entire folder** to a writable location. For upgrades, use a fresh folder.
 2. Double-click **ClearFrame.exe**. Keep the `app` and `runtime` folders beside it. Python is bundled.
 3. Choose **Add videos** or **Add folder**. Try one short video first and check the output before starting a batch.
 
@@ -77,7 +77,7 @@ Trimming alone needs no hardware encoder. Compression requires a GPU and driver 
 
 ClearFrame leaves the originals untouched. It saves results in `ClearFrame_Output` by default and skips existing filenames unless you change that setting.
 
-**Language** · ClearFrame 1.11 starts in Simplified Chinese on a Chinese-language Windows desktop and in English elsewhere. Use the selector at the top right to switch between **English** and **简体中文** when idle. Your choice is saved for the next launch. Existing results and reports keep their original language.
+**Language** · ClearFrame 1.12 starts in Simplified Chinese on a Chinese-language Windows desktop and in English elsewhere. Use the selector at the top right to switch between **English** and **简体中文** when idle. Your choice is saved for the next launch. Existing results and reports keep their original language.
 
 ## Trim multiple clips
 
@@ -117,8 +117,19 @@ ClearFrame joined the two clips into a **five-minute MP4** and verified the copi
 
 ## Compression and verification
 
-- **Set your targets.** The defaults are a minimum SSIM of 0.990 and at least 20% space savings. A high score does not guarantee a visually lossless result. Optional VMAF scoring requires FFmpeg with the `libvmaf` filter.
+- **Set your targets.** The defaults are a minimum SSIM of 0.990 and at least 20% space savings. A high score does not guarantee a visually lossless result.
 - **Check compatibility.** The main target is 8-bit SDR video in YUV420P. ClearFrame may skip HDR, 10-bit video, unsupported subtitles or multiple video tracks. MP4 and MKV output depend on track compatibility.
+
+### Smart quality checks
+
+Choose **Smart** under **Metric** and run **Test encode** first. The Windows portable ZIP includes VMAF. SSIM remains the default for faster batches.
+
+- **Find challenging scenes.** Up to three extra clips cover motion, fine detail or dark areas. These clips check quality only. They are excluded from the size estimate.
+- **Narrow the search.** SSIM suggests a starting point. Continuous-frame VMAF screens one clip before checking all clips at candidate settings. A single failing clip disqualifies a setting.
+- **Catch brief drops.** At the default target of 96, each checked window needs a mean of 96, a fifth percentile (P5) of 91 and a worst one-second mean of 93. P5 and the worst second track the target minus 5 and 3 points respectively. These are initial project heuristics. A score of 96 does not mean 96% of the original quality.
+- **Find the weak spot.** Details and CSV reports show when the weakest second starts in the original. Smart uses at least Standard verification and revisits challenging scenes. Strict also verifies every frame timestamp and scores more continuous windows. Both can miss unsampled scenes.
+
+Standalone **VMAF** also uses continuous frames, with P5 and the worst second shown for reference only. Scoring uses the current libvmaf default model. Rerun older tests for a comparable baseline.
 
 ### Compare your own results
 
@@ -128,7 +139,7 @@ Run a full encode with standard or strict verification. Download [case_report.py
 .\runtime\python.exe .\case_report.py "C:\Videos\report.csv"
 ```
 
-The script reads a ClearFrame 1.11 report locally and prints a Markdown table of completed full encodes. It omits filenames, paths, trims and skipped jobs. Savings use actual byte counts. **Test min** is the lowest clip score. **Output mean** is the verified average across sections or sampled frames. Quick verification shows **N/A**. Review the table before sharing and include the GPU and type of footage.
+The script reads a ClearFrame 1.12 report locally and prints a Markdown table of completed full encodes. It omits filenames, paths, trims and skipped jobs. Savings use actual byte counts. **Test min** is the lowest clip score. **Output mean** is the verified average across sections or sampled frames. Quick verification shows **N/A**. Review the table before sharing and include the GPU and type of footage.
 
 Reports include local file paths. Remove personal details before posting them publicly. See the [detailed guide in Chinese](使用说明.txt) for format limitations and version history.
 

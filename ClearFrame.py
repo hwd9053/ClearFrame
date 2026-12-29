@@ -76,7 +76,7 @@ else:raise RuntimeError('No QSV / NVENC device')
         return dict(problem=err)
     if native=='1':return dict(backend=str(path),gpu=gpu,ff='pyav')
     ff=None
-    for name in [HOME/'ffmpeg.exe',HOME.parent/'ffmpeg.exe',shutil.which('ffmpeg')]:
+    for name in [HOME/'ffmpeg.exe',shutil.which('ffmpeg')]:
         if name and Path(name).is_file():
             try:
                 if ' libvmaf ' in call([name,'-hide_banner','-filters']):
@@ -573,7 +573,10 @@ class Window:
             info+=tr('成片复核    {0}   ·   {1:.2f} 秒\n', row['review_done'], row['review_seconds'])
             info+=f"{row.get('score_origin','')}    {row.get('score','—')}\n"
             if row.get('review_reason'):info+=tr('转为严格复核    ')+row['review_reason']+'\n'
-            if row.get('review_samples'):info+=tr('抽查明细    ')+row['review_samples'].replace(' | ','\n                    ')+'\n'
+            if row.get('review_samples'):
+                entries=row['review_samples'].split(' | ')
+                if len(entries)>7:entries=entries[:3]+['… CSV …']+entries[-3:]
+                info+=tr('抽查明细    ')+'\n                    '.join(entries)+'\n'
             info+='\n'
         info+=tr('各档最低片段均分与估计收益\n')+row['history'].replace(' | ','\n')
         info+=tr('\n\n未达标的档位会提前停止测试。\n')+row.get('state','')

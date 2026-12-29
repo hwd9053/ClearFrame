@@ -577,13 +577,14 @@ def sampled(src,out,info,offset):
 
 REVIEWS={'fast':'快速','standard':'标准','strict':'严格'}
 def review_file(src,out,counts,info,review,target,extra,origin):
+    if smart and review=='fast':review='standard'
     started=time.perf_counter()
     kind=tr(REVIEWS[review])
     try:
         check()
         progress(kind+tr('复核 · 核对封装、轨道与时长'))
         offset=verify(src,out,counts,info)
-        if review=='fast':
+        if review=='fast' and not smart:
             send(score_origin=tr('试压最低分（成片未评分）'))
             return None
         if ff:
@@ -696,27 +697,54 @@ def handle(src,root,trial,target,minimum,cap=44,force=False,container='auto',nam
         scratch=Path(tmp)
         best=None
         lo,hi=14,cap
-        # SSIM only orders the VMAF search. Never reject a setting on SSIM alone.
+        order=list(range(len(regular),len(segments)))+list(range(len(regular)))
+        history=[]
         seed=min(28,cap)
         cache={}
+        lead=order[0]
         if smart:
+            # SSIM only orders the search. A low SSIM never rules out a VMAF candidate.
+            seg=segments[lead]
             lower,upper=lo,hi
-            for _ in range(3):
+            for step in range(3):
                 check()
                 progress(tr('SSIM 初筛  {0} {1}',mode,seed))
                 probe=scratch/f'probe{seed}.{ext}'
-                transcode(src,probe,seed,info,regular[0])
-                hint=compare(src,probe,info,regular[0],ssim=True)
-                cache[seed]=probe
+                transcode(src,probe,seed,info,seg)
+                hint=compare(src,probe,info,seg,ssim=True)
+                cache[seed]=(probe,None)
                 if hint>=.99:lower=seed+1
                 else:upper=seed-1
-                if lower>upper:break
+                if lower>upper or step==2:break
                 seed=(lower+upper)//2
-        order=list(range(len(regular),len(segments)))+list(range(len(regular)))
-        history=[]
+            # Find an upper bound on one difficult window before testing every
+            # window. Reuse the encoded probes and their continuous-frame scores.
+            if len(segments)>1:
+                lower,upper=lo,hi
+                while lower<=upper:
+                    check()
+                    progress(tr('VMAF 初筛  {0} {1}',mode,seed))
+                    if seed in cache:
+                        probe=cache[seed][0]
+                    else:
+                        probe=scratch/f'probe{seed}.{ext}'
+                        transcode(src,probe,seed,info,seg)
+                    stats=vmaf(trial_pairs(src,probe,seg),fps,origin)
+                    cache[seed]=(probe,stats)
+                    if stats.passes(target):
+                        lower=seed+1
+                    else:
+                        upper=seed-1
+                        history.append(f'{mode} {seed}    {stats.mean:.5f}    '+tr('未达标')+
+                                       f'  P5 {stats.p5:.2f} · 1s {stats.worst:.2f} @ {stats.at:.2f}s')
+                        send(cq=seed,score=round(stats.mean,5),history=' | '.join(history),
+                             **diagnostics([stats],'trial'))
+                    seed=(lower+upper+1)//2
+                hi=upper
+                seed=hi
+        cq=seed
         while lo<=hi:
             check()
-            cq=seed if not history else (lo+hi+1)//2
             clips={}
             scores=[]
             details=[]
@@ -724,14 +752,15 @@ def handle(src,root,trial,target,minimum,cap=44,force=False,container='auto',nam
             for j,index in enumerate(order,1):
                 seg=segments[index]
                 progress(tr('试压 {0} {1}  ·  {2}/{3}', mode, cq, j, len(segments)))
-                if index==0 and cq in cache:
-                    out=cache.pop(cq)
+                result=None
+                if index==lead and cq in cache:
+                    out,result=cache.pop(cq)
                 else:
                     out=scratch/f'CQ{cq}_{index}.{ext}'
                     transcode(src,out,cq,info,seg)
                 clips[index]=out
                 if ff:
-                    result=vmaf(trial_pairs(src,out,seg),fps,origin)
+                    if result is None:result=vmaf(trial_pairs(src,out,seg),fps,origin)
                     details.append(result)
                     sc=result.mean
                     passed=result.passes(target) if smart else sc>=target
@@ -756,12 +785,17 @@ def handle(src,root,trial,target,minimum,cap=44,force=False,container='auto',nam
             history.append(f'{mode} {cq}    {value:.5f}    {label}')
             send(cq=cq,score=round(value,5),history=' | '.join(history),**stats)
             if passed: lo=cq+1
-            else: hi=cq-1
+            else:
+                hi=cq-1
+                if smart:
+                    order.remove(index)
+                    order.insert(0,index)
+            cq=(lo+hi+1)//2
             for clip in clips.values():
                 if not best or clip not in best[3]: clip.unlink(missing_ok=True)
         if best is None: raise Skip(tr('{0} 14–{1} 未找到达标档位', mode, cap))
         estimated,cq,value,clips,stats=best
-        for probe in cache.values():probe.unlink(missing_ok=True)
+        for probe,_ in cache.values():probe.unlink(missing_ok=True)
         if stats:send(**stats)
         gain=100*(1-estimated/size)
         send(cq=cq,score=round(value,5),gain=round(gain,1),estimated=int(estimated),trial_score=round(value,5),score_origin=tr('试压最低分'))

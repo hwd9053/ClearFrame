@@ -42,3 +42,44 @@ class LocalQualityTests(unittest.TestCase):
         self.assertIn((271,2), plan)
         self.assertLessEqual(len(plan), 33)
         self.assertTrue(all(0 <= t <= 3598 for t, _ in plan))
+
+
+class SearchTests(unittest.TestCase):
+    def test_ssim_is_only_a_hint_and_challenges_do_not_inflate_size(self):
+        from pathlib import Path
+        import sys
+        from tempfile import TemporaryDirectory
+        from unittest.mock import Mock, patch
+        with patch.dict(sys.modules, {'av': Mock()}):
+            import engine as worker
+
+        def transcode(src, out, cq, info, segment=None, cut=None):
+            # Extra windows are deliberately twenty times larger.
+            size = 40000 if not segment else (20000 if segment[1] == 2 else 1031 - cq)
+            out.write_bytes(bytes(size))
+            return (1800, 0, {})
+
+        def measure(pair, fps, origin):
+            _, out, seg = pair
+            cq = int(out.stem.split('_')[0].replace('probe', '').replace('CQ', ''))
+            p5 = 90 if cq > 31 and seg[1] == 2 else 96
+            return q.Scores(98, p5, 95, 8)
+
+        row = {}
+        with TemporaryDirectory() as folder, patch.multiple(
+                worker, create=True, send=row.update, codec='av1_nvenc', ff='pyav',
+                smart=True, check=lambda: None, transcode=transcode, trial_pairs=lambda *args: args,
+                vmaf=measure, compare=lambda *args, **kw: .982, review_file=lambda *args: 98.,
+                inspect=lambda src: (60, 0, 0, 'h264  320×180', 30, 0),
+                audio_rate=lambda *args: 0, container_for=lambda *args: 'mp4',
+                scene_plan=lambda *args: [(8, 2)]):
+            root = Path(folder)
+            src = root / 'original.mp4'
+            src.write_bytes(bytes(100000))
+            worker.handle(src, root / 'out', False, 96, 20)
+            self.assertEqual((row['cq'], row['estimated'], row['trial_p5']), (31, 15000, 96))
+            self.assertTrue(Path(row['result']).exists())
+            self.assertEqual(src.stat().st_size, 100000)
+            with self.assertRaises(worker.Skip):
+                worker.handle(src, root / 'skipped', False, 96, 70)
+            self.assertEqual(list((root / 'skipped').iterdir()), [])

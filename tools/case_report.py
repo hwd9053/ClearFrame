@@ -1,4 +1,4 @@
-"""Print a Markdown comparison from a ClearFrame 1.11 CSV, without file paths."""
+"""Print a Markdown comparison from a ClearFrame 1.11 or 1.12 CSV, without file paths."""
 import argparse
 import csv
 import math
@@ -43,6 +43,8 @@ def cases(stream):
             if min(size, predicted, final) <= 0:
                 continue
             review = REVIEWS.get(source)
+            if metric == "VMAF" and (row.get("Smart_Mode") or row.get("智能模式")) == "True":
+                metric = "Smart (VMAF)"
             mean = score(reviewed) if review else "N/A"
             yield (f"| {label} | {encoder} | {int(cq)} | {size/2**20:.2f} | "
                    f"{predicted/2**20:.2f} | {final/2**20:.2f} | {1-final/size:.1%} | "
@@ -59,7 +61,7 @@ def main():
         with args.report.open(encoding="utf-8-sig", newline="") as stream:
             rows = list(cases(stream))
     except (OSError, ValueError, csv.Error):
-        parser.error("Cannot read this report. Use a ClearFrame 1.11 CSV.")
+        parser.error("Cannot read this report. Use a ClearFrame 1.11 or 1.12 CSV.")
     if not rows:
         sys.exit("No completed full-video compression results found.")
     print(HEADER)
