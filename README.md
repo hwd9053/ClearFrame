@@ -2,23 +2,49 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-**Video compression and lossless trimming for Windows.** Test a short sample to see how much space you could save, or preview and join clips without re-encoding. Everything runs locally.
+**Is a video worth compressing? Find out before encoding the entire file.** ClearFrame is a local video compressor for Windows. It tests short clips on your NVIDIA or Intel GPU and skips files that miss your quality or space-saving target. Batch encode to AV1 or H.265 (HEVC) with NVENC or QSV, or trim and join clips without re-encoding.
 
-[**Download for Windows x64 · Portable ZIP**](https://github.com/hwd9053/ClearFrame/releases/download/v1.11.0/ClearFrame-1.11.0-Windows-x64.zip) · [Release notes](https://github.com/hwd9053/ClearFrame/releases/tag/v1.11.0) · [Quick start](#quick-start) · [Test compression](#which-videos-are-worth-compressing)
-
-![ClearFrame adds a second clip, sets its end point and plays the two selections back to back](docs/images/trim-en.gif)
-
-**Preview the join before exporting.** The demo keeps seconds 1–3 and 6–9 of a ten-second video. Click **Play all** to see the cut from the pavilion to the flower. [Step-by-step guide](#trim-multiple-clips)
+[**Download for Windows x64 · Portable ZIP**](https://github.com/hwd9053/ClearFrame/releases/download/v1.11.0/ClearFrame-1.11.0-Windows-x64.zip) · [Release notes](https://github.com/hwd9053/ClearFrame/releases/tag/v1.11.0) · [Quick start](#quick-start) · [Real test results](#which-videos-are-worth-compressing)
 
 ## Which videos are worth compressing?
 
-Click **Test encode** to see a quality score and an estimated file size for each video. Double-click a result to compare matching frames and watch a short, silent sample.
+Both H.264 videos below met the default **0.990 SSIM** target in test encodes. Neither would clear the default **20% savings** threshold. You can skip both full encodes.
+
+| Source | Original size | CQ | Test SSIM | Estimated size | Estimated change |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1920 × 1080 | 4.4 GB | 28 | 0.9947 | ≈ 4.3 GB | **1.5%** smaller |
+| 1280 × 720 | 3.1 GB | 25 | 0.9900 | ≈ 3.9 GB | **28.4%** larger |
+
+These anonymized results come from two early tests on real videos. SSIM was measured on encoded clips. Full file sizes and percentage changes are estimates. Percentages are shown as reported because displayed file sizes are rounded.
+
+**Try it on your own footage.** Click **Test encode** and double-click a result. Compare matching frames at native size, especially hair, shadows and text edges. Play the silent sample to check motion.
 
 ![ClearFrame test encode showing estimated savings of 32% and 1.5%, plus one file predicted to grow by 28.4%](docs/images/compression-en.png)
 
-*The screenshot uses sample data to illustrate how to read the estimates.*
+*The screenshot uses illustrative data. The 32% estimate for Coast.mp4 shows what a passing result looks like.*
 
-All three samples meet the **0.990 SSIM** target. Only **Coast.mp4** clears the default **20% savings** threshold, so a batch encode skips **City.mp4** (only 1.5% smaller) and **Trail.mp4** (28.4% larger). The `≈` symbol marks estimates.
+<details>
+<summary>Full encode comparison · clean and noisy synthetic clips</summary>
+
+During development we encoded two synthetic 30-second, 1080p, 30 fps H.264 clips to AV1. These are measured sizes of the full encodes. Percentage changes are approximate, calculated from the rounded sizes below.
+
+| Clip | Encoder | Source → AV1 | Size change | SSIM |
+| --- | --- | ---: | ---: | ---: |
+| Clean | RTX 5070 Ti NVENC | 1.51 → 0.80 MB | 47.0% smaller | 0.996621 |
+| Clean | Intel QSV | 1.51 → 0.96 MB | 36.4% smaller | 0.996715 |
+| Noisy | RTX 5070 Ti NVENC | 4.51 → 17.39 MB | 285.6% larger | 0.991773 |
+| Noisy | Intel QSV | 4.51 → 7.56 MB | 67.6% larger | 0.992590 |
+
+All four scored above 0.990, yet both noisy outputs grew. This is why the size check matters. The original notes lack complete encoder settings, so these results cannot rank GPUs or predict savings on other footage.
+
+</details>
+
+### How ClearFrame decides on a full encode
+
+1. **Sample the video.** Test the entire clip if it runs under 15 seconds. Otherwise take three 4-second samples at different points, or five for videos of 10 minutes or longer.
+2. **Check quality.** Choose SSIM or VMAF. At each CQ or ICQ setting, the lowest mean score among the clips must meet your target. One failing clip rules out that setting.
+3. **Estimate savings.** Choose the smallest estimated output among the settings tested that passed. Include audio in the estimate. By default, skip files predicted to save less than 20%.
+4. **Verify the result.** Check the actual file size against the savings target. Standard mode scores sections of the output and can escalate to strict verification. Strict mode decodes the whole file and scores sampled frames. Quick mode reuses the test score.
 
 ## Choose a mode
 
@@ -55,6 +81,12 @@ ClearFrame leaves the originals untouched. It saves results in `ClearFrame_Outpu
 
 ## Trim multiple clips
 
+![ClearFrame adds a second clip, sets its end point and plays the two selections back to back](docs/images/trim-en.gif)
+
+**Preview the join before exporting.** The demo keeps seconds 1–3 and 6–9 of a ten-second video. Click **Play all** to see the cut from the pavilion to the flower.
+
+### Select and join two clips
+
 ![Two selected ranges in the ClearFrame preview with a total of five minutes](docs/images/preview-en.png)
 
 Green bars show your selections. Yellow lines show the actual cuts.
@@ -86,8 +118,17 @@ ClearFrame joined the two clips into a **five-minute MP4** and verified the copi
 ## Compression and verification
 
 - **Set your targets.** The defaults are a minimum SSIM of 0.990 and at least 20% space savings. A high score does not guarantee a visually lossless result. Optional VMAF scoring requires FFmpeg with the `libvmaf` filter.
-- **Check the output.** Full videos offer quick, standard and strict verification. When compressing and joining clips, ClearFrame checks each clip and applies the savings threshold to the combined output.
 - **Check compatibility.** The main target is 8-bit SDR video in YUV420P. ClearFrame may skip HDR, 10-bit video, unsupported subtitles or multiple video tracks. MP4 and MKV output depend on track compatibility.
+
+### Compare your own results
+
+Run a full encode with standard or strict verification. Download [case_report.py](tools/case_report.py) with **Download raw file** and place it beside ClearFrame.exe. In PowerShell, run the following from that folder, replacing the CSV path with yours.
+
+```powershell
+.\runtime\python.exe .\case_report.py "C:\Videos\report.csv"
+```
+
+The script reads a ClearFrame 1.11 report locally and prints a Markdown table of completed full encodes. It omits filenames, paths, trims and skipped jobs. Savings use actual byte counts. **Test min** is the lowest clip score. **Output mean** is the verified average across sections or sampled frames. Quick verification shows **N/A**. Review the table before sharing and include the GPU and type of footage.
 
 Reports include local file paths. Remove personal details before posting them publicly. See the [detailed guide in Chinese](使用说明.txt) for format limitations and version history.
 
