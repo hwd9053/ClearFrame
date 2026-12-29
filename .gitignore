@@ -31,3 +31,5 @@ ClearFrame_Output/
 *.dll
 language.json
 ClearFrame_Samples/
+
+/dist/
