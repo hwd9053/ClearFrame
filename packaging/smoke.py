@@ -73,7 +73,10 @@ def media():
 
 
 if __name__ == '__main__':
-    assert Path(av.__file__).is_relative_to(app)
+    # Windows temp paths may use an 8.3 alias for the user profile.
+    for module in (av, ImageTk, ClearFrame):
+        path = Path(module.__file__).resolve()
+        assert path.is_relative_to(app), (path, app)
     assert 'ssim' in av.filter.filters_available
     assert Path(ClearFrame.probe()['backend']).samefile(sys.executable)
     media()
