@@ -149,7 +149,7 @@ ENGLISH = {
     '检测硬件编码…': 'Detecting encoders…',
     '等待添加视频': 'Add a video to start',
     '双击结果可打开样片目录或成片。原文件始终保留。': 'Double-click a result to open the samples or output video. Originals are kept.',
-    'ClearFrame 1.13.0   /   视频压缩与剪辑': 'ClearFrame 1.13.0   /   Video compression and trimming',
+    'ClearFrame 1.13.1   /   视频压缩与剪辑': 'ClearFrame 1.13.1   /   Video compression and trimming',
     '本地压缩与剪辑': 'Local video tools',
     '＋ 添加视频': '＋ Add videos',
     '添加文件夹': 'Add folder',

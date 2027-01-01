@@ -1,4 +1,4 @@
-ClearFrame 1.13.0  |  Windows 10/11 x64  |  Intel QSV / NVIDIA NVENC
+ClearFrame 1.13.1  |  Windows 10/11 x64  |  Intel QSV / NVIDIA NVENC
 
 在「指标」中选择「人物细节优先」。默认 SSIM 和原有智能模式保持不变。新模式在 VMAF 与最低片段质量检查之外，使用 Windows 本地人脸检测对脸颊纹理做抽样比较。检测不到合适人脸或组件不可用时会提示回退到智能模式。抽样可能遗漏人脸，也可能误检，不能保证所有细节无损。
 更多设置可切换 NVIDIA P6/P7 和时间 AQ。默认 P6、时间 AQ 关闭，空间 AQ 不主动启用。参数上限支持 24、26、28、29 等。可先用 AV1 NVENC、人物细节优先、96、上限 29 试压。选段小于 15 秒时会对该段整体试压。
@@ -17,11 +17,12 @@ Test and full encoding automatically correct verified keyframe reversals, duplic
 Details and CSV positions are relative to the first source picture. Frame numbers are local to each sample or encode. Repeated probes at one position count once. Encoding details take precedence.
 
 EXE 和 Start.cmd 运行相同的界面与处理逻辑。免安装版直接双击 ClearFrame.exe，或在 PowerShell 中运行 .\Start.cmd 保留控制台。请完整解压，保留 app 和 runtime。
-独立源码版可用 Start.cmd 启动。如果未找到本地运行环境，请使用 Python 3.12/3.13 x64 运行 Install.cmd 安装依赖。
+源码版请完整解压到可写目录，双击 Start.cmd。脚本自动查找项目虚拟环境、相邻免安装版和系统 Python（3.12、3.13、3.14，64 位，需 Tk）。若缺少依赖，将在项目目录中创建或复用虚拟环境并通过 pip 安装 PyAV 和 Pillow，首次安装需要联网。请保留 launch.py 和 requirements.txt。已有 Install.cmd 也能启动同一流程。
+在 PowerShell 运行 .\Start.cmd --check 可只检查环境和编码器，不安装依赖。运行 .\Start.cmd --setup 可准备环境而不打开界面。
 新增移除选中、右键移除和 Delete，支持 Ctrl/Shift 多选。只会更改队列，不会删除原片、样片、成片或报告。任务运行中不可移除。试压后移除同一来源的某一段会移除该来源的全部分段。文件夹下单独移除的影片在后续扫描中会跳过，重新添加它或重新添加文件夹可以恢复。
 修复部分 H.264 文件因 PyAV 附加信息类型无法试压的问题，优化展开和收起设置的绘制速度。
 
-The portable EXE and Start.cmd run the same app. Start.cmd keeps a console open. Keep app and runtime beside the launcher. For the source package use Install.cmd if a compatible environment is missing.
+The portable EXE and Start.cmd run the same app. Start.cmd keeps a console open. Keep app and runtime beside the launcher. For the source package, extract the entire ZIP to a writable folder and run Start.cmd. It detects 64-bit Python 3.12, 3.13 or 3.14 with Tk and installs missing dependencies in a project virtual environment. The first installation needs pip and a network connection. Use Start.cmd --check for diagnostics without installing packages, or Start.cmd --setup for setup without opening the GUI.
 Select one or more sources and press Delete or choose Remove. This removes all rows for the selected sources from the queue only. Re-add a file or folder to restore excluded sources. Source videos, outputs and reports remain on disk.
 
 ClearFrame 1.12  |  Windows 10/11 x64  |  Intel QSV / NVIDIA NVENC
@@ -42,7 +43,7 @@ Windows 免安装版内置 libvmaf。源码版优先使用 PyAV 提供的 libvma
 1.10  简体中文和英文界面
 
 免安装版请完整解压后双击 ClearFrame.exe。以下安装步骤仅适用于源码版。
-源码版首次运行或从 1.9 升级，请先双击 Install.cmd 安装依赖。以后可用 Start.cmd 启动。
+源码版首次及后续运行均可直接双击 Start.cmd。
 首次启动跟随 Windows 显示语言。中文系统默认简体中文，其他系统默认英文。空闲时可用主窗口右上角的下拉菜单直接切换简体中文和 English。
 语言偏好保存在程序目录的 language.json 中。切换语言不会清空已添加的视频、剪点或编码设置。已有结果和报告保留原语言。
 新任务的预览、处理消息、CSV 报告和自动添加的文件名标记使用所选语言，原片文件名保持不变。系统对话框和第三方报错可能使用其他语言。
@@ -66,7 +67,7 @@ Windows 免安装版内置 libvmaf。源码版优先使用 PyAV 提供的 libvma
 3. 绿色为指定区间，黄色为按当前设置计算的实际视频区间。只剪辑时，关键帧和参考帧可能导致范围变化。点“播放实际选段”核对开头，点“试看末尾 3 秒”检查结尾。要选更精确的起点，可退出预览并同时勾选“压缩视频”，该模式会重新编码。
 4. 点“应用剪点”回填主窗口，取消或按 Esc 放弃修改。“应用到整批”会给所有来源使用相同的指定时间，实际范围受各自视频影响。只剪辑时可再点“检查剪点”核对每一行，然后点“导出无损片段”。应用剪点本身不导出。
 预览只读原片，不写临时样片，不修改音视频文件。为流畅播放，预览会缩小画面，最多显示约 30 帧/秒，负载较高时可能跳过显示帧。用暂停和逐帧检查剪点。预览使用原片画面，不模拟重编码效果，不渲染外挂或内嵌字幕，也不保证 HDR 色彩和声音同步精度。需要评估压缩质量时请用“只试压”。不支持的格式或轨道仍以实际导出校验为准。
-预览界面需要 Pillow，解码端使用已有的 PyAV 与 Pillow。新电脑可通过 Install.cmd 安装依赖。
+预览界面需要 Pillow，解码端使用已有的 PyAV 与 Pillow。新电脑可通过 Start.cmd 自动安装依赖。
 
 1.7  压缩和剪辑可独立选择
 
@@ -114,7 +115,7 @@ Windows 免安装版内置 libvmaf。源码版优先使用 PyAV 提供的 libvma
 勾选“忽略预估，按成片筛选”后，即便预估收益不足也会尝试整片压缩，最终仍需符合实际节省和评分要求。
 
 初次使用
-免安装版解压到本地可写目录，双击 ClearFrame.exe。若选择源码版，安装 64 位 Python 3.12 或 3.13，保留 Python 启动器、Tk 和 pip。首次双击 Install.cmd，脚本会联网安装 PyAV 和 Pillow 到本目录的 .venv，安装完成后启动程序。以后双击 Start.cmd 即可。视频处理在本地完成。压缩需要支持所选编码器的 Intel 核显或 NVIDIA 显卡及相应驱动。只剪辑时可关闭压缩。卸载前请先将需要保留的视频和报告移至程序目录之外。
+免安装版解压到本地可写目录，双击 ClearFrame.exe。若选择源码版，安装 64 位 Python 3.12、3.13 或 3.14，保留 Tk、venv 和 pip，双击 Start.cmd 即可。视频处理在本地完成。压缩需要支持所选编码器的 Intel 核显或 NVIDIA 显卡及相应驱动。只剪辑时可关闭压缩。卸载前请先将需要保留的视频和报告移至程序目录之外。
 
 推荐流程
 1. 添加 1–3 个有代表性的文件。默认 AV1、SSIM 0.990、最低节省 20%。可以改为 H.265 方便播放。默认输出到第一个来源旁或文件夹下的 ClearFrame_Output，建议改到空间充足的独立目录。

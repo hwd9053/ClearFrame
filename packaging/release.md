@@ -1,21 +1,13 @@
 **Windows 10 / 11 x64** · English / 简体中文
 
-Download **ClearFrame-1.13.0-Windows-x64.zip** under Assets. Extract everything to a fresh writable folder and open **ClearFrame.exe**. Keep `app` and `runtime` beside it. Python is included. For diagnostics, run `.\Start.cmd --check` in PowerShell.
+- **ClearFrame-1.13.1-Source-AutoSetup.zip** · For 64-bit Python 3.12, 3.13 or 3.14 with Tk, venv and pip. Extract the entire ZIP and double-click **Start.cmd**. Missing dependencies are installed locally in a project virtual environment on first use. Internet access is required for installation.
+- **ClearFrame-1.13.1-Windows-x64.zip** · Includes Python and dependencies. Extract the entire ZIP and open **ClearFrame.exe**.
 
-- Fixed the PyAV 18 side-data error that could stop test encodes with `'Type' object has no attribute 'type'`.
-- Test and full encodes can repair specific timestamp errors. Ambiguous timing still stops a full encode. Source files stay unchanged.
-- **Metric → Portrait** adds local cheek texture checks and falls back to Smart if face detection is unavailable or finds no usable faces. Inspect the sample clips before a full encode.
-- Select multiple queue entries and press Delete to remove them. Advanced settings now include NVIDIA P6/P7 and temporal AQ.
-
-Compression requires a supported NVIDIA NVENC or Intel QSV encoder. Stream-copy trimming works without a hardware encoder.
+The source launcher detects Python even if the Python launcher (`py`) cannot find it. Run `.\Start.cmd --check` in PowerShell for diagnostics. In the source edition, `.\Start.cmd --setup` prepares the environment without opening the GUI. Existing v1.13.0 portable users can stay on their current build.
 
 ---
 
-请在下方 Assets 下载 **ClearFrame-1.13.0-Windows-x64.zip**，完整解压到新的可写目录，保留 `app` 和 `runtime`，双击 **ClearFrame.exe**。无需安装 Python。可在 PowerShell 运行 `.\Start.cmd --check` 检查环境。
+- **ClearFrame-1.13.1-Source-AutoSetup.zip** · 轻量源码版，适合已安装 64 位 Python 3.12、3.13 或 3.14 的电脑，需保留 Tk、venv 和 pip。完整解压，双击 **Start.cmd**。缺少依赖时，首次运行会联网安装到项目虚拟环境。
+- **ClearFrame-1.13.1-Windows-x64.zip** · 免安装版，已包含 Python 及相关依赖，完整解压后双击 **ClearFrame.exe**。
 
-- 修复 PyAV 18 读取帧附加信息时导致试压失败的 `'Type' object has no attribute 'type'` 错误。
-- 试压和正式压缩都会修复可确认的时间戳异常。无法判断时仍会停止正式编码，原视频保持不变。
-- **指标 → 人物细节优先** 增加本机脸颊纹理检查。检测不可用或没有合适人脸时会回退到智能模式。建议先查看试压样片。
-- 任务列表支持多选后按 Delete 移除。更多设置增加 NVIDIA P6/P7 和时间 AQ。
-
-压缩需要支持所选编码器的 NVIDIA NVENC 或 Intel QSV。仅无损剪辑无需硬件编码器。
+修复了系统已安装 Python 但 `py` 命令找不到时源码版无法启动的问题。可在 PowerShell 运行 `.\Start.cmd --check` 检查环境和编码器。源码版还可运行 `.\Start.cmd --setup` 单独准备环境。已使用 v1.13.0 免安装版的用户可以继续使用原版本。

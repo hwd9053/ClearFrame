@@ -1,4 +1,5 @@
 .venv/
+.venv-clearframe/
 __pycache__/
 *.py[cod]
 .env

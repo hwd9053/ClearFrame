@@ -59,6 +59,63 @@ def bundle(base):
     return app
 
 
+def source_package(base):
+    """Build from an explicit file list so local settings and footage stay private."""
+    name = f'ClearFrame-{VERSION}-Source'
+    archive = base / f'{name}-AutoSetup.zip'
+    files = (
+        'ClearFrame.py',
+        'clocktext.py',
+        'engine.py',
+        'i18n.py',
+        'launch.py',
+        'mkv_display.py',
+        'portrait.py',
+        'preview.py',
+        'preview_worker.py',
+        'quality.py',
+        'timeline.py',
+        'ui.py',
+        'faces.ps1',
+        'requirements.txt',
+        'Start.cmd',
+        'Install.cmd',
+        '使用说明.txt',
+        'LICENSE',
+        'selftest.py',
+        'tests/test_case_report.py',
+        'tests/test_helpers.py',
+        'tests/test_language.py',
+        'tests/test_quality.py',
+        'tools/case_report.py',
+        'tests/test_periodic.py',
+        'tests/test_portrait.py',
+        'tests/test_timeline.py',
+    )
+    with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        for path in files:
+            z.write(ROOT / path, f'{name}/{path}')
+    test = base / 'source 测试'
+    with zipfile.ZipFile(archive) as z:
+        z.extractall(test)
+    folder = test / name
+    env = os.environ.copy()
+    # Prefer a preinstalled 3.14 on hosted Windows runners when available.
+    python = Path(sys.executable)
+    if env.get('RUNNER_TOOL_CACHE'):
+        cache = Path(env['RUNNER_TOOL_CACHE']) / 'Python'
+        for candidate in sorted(cache.glob('3.14.*/x64/python.exe'), reverse=True):
+            if candidate.is_file():
+                python = candidate
+                break
+    env['PATH'] = str(python.parent) + os.pathsep + env['PATH']
+    print('Testing source ZIP with', python, flush=True)
+    for script, flag in [('Start.cmd', '--setup'), ('Start.cmd', '--check'), ('Install.cmd', '--check')]:
+        subprocess.run(['cmd.exe', '/d', '/c', script, flag], cwd=folder,
+                       env=env, check=True, timeout=240)
+    return archive
+
+
 def build():
     if sys.platform != 'win32' or sys.version_info[:2] != (3, 13) or sys.maxsize < 2**32:
         raise RuntimeError('Use 64-bit Windows CPython 3.13 with Tcl/Tk.')
@@ -81,10 +138,14 @@ def build():
         env['PATH'] = os.path.expandvars(r'%SystemRoot%\System32;%SystemRoot%')
         subprocess.run([exe, '-I', '-B', '-X', 'utf8', HERE / 'smoke.py'], cwd=test,
                        env=env, check=True, timeout=90)
-        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-        print(f'{name} ({archive.stat().st_size:,} bytes) SHA256 {digest}')
-        shutil.copy(archive, dist)
-        (dist / 'SHA256SUMS.txt').write_text(f'{digest}  {name}\n', encoding='ascii', newline='\n')
+        source = source_package(base)
+        checksums = []
+        for item in (archive, source):
+            digest = hashlib.sha256(item.read_bytes()).hexdigest()
+            print(f'{item.name} ({item.stat().st_size:,} bytes) SHA256 {digest}')
+            shutil.copy(item, dist)
+            checksums.append(f'{digest}  {item.name}\n')
+        (dist / 'SHA256SUMS.txt').write_text(''.join(checksums), encoding='ascii', newline='\n')
 
 
 if __name__ == '__main__':

@@ -4,7 +4,7 @@
 
 **Is a video worth compressing? Find out before encoding the entire file.** ClearFrame is a local video compressor for Windows. It tests short clips on your NVIDIA or Intel GPU and skips files that miss your quality or space-saving target. Batch encode to AV1 or H.265 (HEVC) with NVENC or QSV, or trim and join clips without re-encoding.
 
-[**Download for Windows x64 · Portable ZIP**](https://github.com/hwd9053/ClearFrame/releases/download/v1.13.0/ClearFrame-1.13.0-Windows-x64.zip) · [Release notes](https://github.com/hwd9053/ClearFrame/releases/tag/v1.13.0) · [Quick start](#quick-start) · [Real test results](#which-videos-are-worth-compressing)
+[**Download for Windows x64 · Portable ZIP**](https://github.com/hwd9053/ClearFrame/releases/download/v1.13.1/ClearFrame-1.13.1-Windows-x64.zip) · [Source ZIP with automatic setup](https://github.com/hwd9053/ClearFrame/releases/download/v1.13.1/ClearFrame-1.13.1-Source-AutoSetup.zip) · [Release notes](https://github.com/hwd9053/ClearFrame/releases/tag/v1.13.1) · [Quick start](#quick-start) · [Real test results](#which-videos-are-worth-compressing)
 
 ## Which videos are worth compressing?
 
@@ -62,16 +62,18 @@ Trimming alone needs no hardware encoder. Compression requires a GPU and driver 
 
 **Windows 10 / 11 x64** · English and Simplified Chinese · [MITNC-1.1](LICENSE)
 
-1. [Download the portable ZIP](https://github.com/hwd9053/ClearFrame/releases/download/v1.13.0/ClearFrame-1.13.0-Windows-x64.zip) and extract the **entire folder** to a writable location. For upgrades, use a fresh folder.
+1. [Download the portable ZIP](https://github.com/hwd9053/ClearFrame/releases/download/v1.13.1/ClearFrame-1.13.1-Windows-x64.zip) and extract the **entire folder** to a writable location. For upgrades, use a fresh folder.
 2. Double-click **ClearFrame.exe**. Keep the `app` and `runtime` folders beside it. Python is bundled. For console output, run `.\Start.cmd` in PowerShell. Run `.\Start.cmd --check` to check the installation and encoder detection.
 3. Choose **Add videos** or **Add folder**. Try one short video first and check the output before starting a batch.
 
 <details>
-<summary>Run from source with Python 3.12 or 3.13</summary>
+<summary>Run from source with Python 3.12, 3.13 or 3.14</summary>
 
-1. Install 64-bit [Python for Windows](https://www.python.org/downloads/windows/) 3.12 or 3.13 with Tk, pip and the Python launcher.
-2. [Download the source ZIP](https://github.com/hwd9053/ClearFrame/archive/refs/heads/main.zip) and extract it to a writable folder, or clone the repository.
-3. Double-click **Install.cmd**. It creates a virtual environment, downloads PyAV and Pillow, and opens ClearFrame. Use **Start.cmd** on subsequent runs. When upgrading from 1.9, run **Install.cmd** once to update PyAV to 18.1.1.
+1. Install 64-bit [Python for Windows](https://www.python.org/downloads/windows/) with Tk, venv and pip if you do not already have it.
+2. [Download the lightweight source ZIP](https://github.com/hwd9053/ClearFrame/releases/download/v1.13.1/ClearFrame-1.13.1-Source-AutoSetup.zip) and extract the entire folder to a writable location, or clone this repository.
+3. Double-click **Start.cmd**. It checks the available Python environments and installs missing dependencies in a project virtual environment. The first installation needs internet access. Later launches reuse the environment.
+
+Keep `launch.py` and `requirements.txt` beside the script. In PowerShell, use `.\Start.cmd --check` to check dependencies and encoder detection without installing anything, or `.\Start.cmd --setup` to prepare the environment without opening the GUI. **Install.cmd** remains available for compatibility.
 
 </details>
 
@@ -151,7 +153,7 @@ Reports include local file paths. Remove personal details before posting them pu
 
 ## Development and tests
 
-Run these commands from the project root. Install the dependencies with **Install.cmd** first. The portrait tests require PyAV. The second command generates temporary test footage and requires the installed dependencies and an NVIDIA GPU with H.264 and AV1 encoding support.
+Run `.\Start.cmd --setup` from the project root. The examples assume `.venv` was created. If the launcher reused another interpreter, use the path printed by `.\Start.cmd --check`. The second command generates temporary footage and requires NVIDIA H.264 and AV1 encoding support.
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v

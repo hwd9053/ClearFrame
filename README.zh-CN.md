@@ -4,7 +4,7 @@
 
 **先看画质能否达标，再看能省多少空间。** ClearFrame 是一款 Windows 本地视频压缩工具。它用 NVIDIA NVENC 或 Intel QSV 试压多个片段，自动跳过画质不达标或预计收益太低的视频。支持批量转为 AV1 或 H.265（HEVC），也可以无损剪辑、合并片段。
 
-[**下载 Windows x64 免安装版 ZIP**](https://github.com/hwd9053/ClearFrame/releases/download/v1.13.0/ClearFrame-1.13.0-Windows-x64.zip) · [发布说明](https://github.com/hwd9053/ClearFrame/releases/tag/v1.13.0) · [快速开始](#快速开始) · [真实试压记录](#哪些视频值得压缩)
+[**下载 Windows x64 免安装版 ZIP**](https://github.com/hwd9053/ClearFrame/releases/download/v1.13.1/ClearFrame-1.13.1-Windows-x64.zip) · [自动配置源码包](https://github.com/hwd9053/ClearFrame/releases/download/v1.13.1/ClearFrame-1.13.1-Source-AutoSetup.zip) · [发布说明](https://github.com/hwd9053/ClearFrame/releases/tag/v1.13.1) · [快速开始](#快速开始) · [真实试压记录](#哪些视频值得压缩)
 
 ## 哪些视频值得压缩？
 
@@ -62,16 +62,18 @@
 
 **Windows 10 / 11 x64** · 简体中文与英文界面 · [MITNC-1.1](LICENSE)
 
-1. [下载免安装版 ZIP](https://github.com/hwd9053/ClearFrame/releases/download/v1.13.0/ClearFrame-1.13.0-Windows-x64.zip)，**完整解压**到可写目录。升级时请解压到新目录。
+1. [下载免安装版 ZIP](https://github.com/hwd9053/ClearFrame/releases/download/v1.13.1/ClearFrame-1.13.1-Windows-x64.zip)，**完整解压**到可写目录。升级时请解压到新目录。
 2. 双击 **ClearFrame.exe**，保留同目录的 `app` 和 `runtime` 文件夹。无需另装 Python。也可在 PowerShell 运行 `.\Start.cmd` 查看控制台输出，或用 `.\Start.cmd --check` 检查依赖和编码器识别结果。
 3. 点击 **添加视频** 或 **添加文件夹**。建议先用一段短视频试试，确认输出目录和播放效果后再批量处理。
 
 <details>
-<summary>从源码运行（Python 3.12 或 3.13）</summary>
+<summary>从源码运行（Python 3.12、3.13 或 3.14）</summary>
 
-1. 安装 64 位 [Python for Windows](https://www.python.org/downloads/windows/) 3.12 或 3.13，保留 Tk、pip 和 Python 启动器。
-2. [下载源码 ZIP](https://github.com/hwd9053/ClearFrame/archive/refs/heads/main.zip) 并完整解压到可写目录，或使用 Git 克隆仓库。
-3. 首次双击 **Install.cmd**。它会创建虚拟环境，联网安装 PyAV 和 Pillow，然后启动 ClearFrame。以后双击 **Start.cmd** 即可。从 1.9 升级时也请运行一次 **Install.cmd**，将 PyAV 更新至 18.1.1。
+1. 如果电脑上还没有 64 位 [Python for Windows](https://www.python.org/downloads/windows/)，请安装并保留 Tk、venv 和 pip。
+2. [下载轻量源码包](https://github.com/hwd9053/ClearFrame/releases/download/v1.13.1/ClearFrame-1.13.1-Source-AutoSetup.zip)，完整解压到可写目录，或用 Git 克隆仓库。
+3. 双击 **Start.cmd**。程序会检测可用的 Python 环境。如果缺少依赖，首次运行会联网安装到项目虚拟环境，之后直接复用。
+
+请保留同目录下的 `launch.py` 和 `requirements.txt`。在 PowerShell 运行 `.\Start.cmd --check` 可检查依赖和编码器，不安装任何内容。运行 `.\Start.cmd --setup` 可只准备环境，不打开界面。原来的 **Install.cmd** 仍可使用。
 
 </details>
 
@@ -151,7 +153,7 @@ ClearFrame 保留原片，默认将结果保存到 `ClearFrame_Output`，遇到�
 
 ## 开发与测试
 
-在项目根目录运行以下命令。请先运行 **Install.cmd** 安装依赖，人物细节测试需要 PyAV。第二条命令会在临时目录生成测试画面，需要已安装项目依赖和支持 H.264、AV1 编码的 NVIDIA 显卡。
+请先在项目根目录运行 `.\Start.cmd --setup`。以下示例假设启动脚本创建了 `.venv`。如果复用了其他环境，请改用 `.\Start.cmd --check` 显示的 Python 路径。第二条命令会生成临时测试画面，需要支持 H.264 和 AV1 编码的 NVIDIA 显卡。
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v

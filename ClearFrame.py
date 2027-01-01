@@ -9,7 +9,7 @@ from tkinter import ttk,filedialog,messagebox
 
 HOME=Path(__file__).resolve().parent
 PY=Path(sys.executable).with_name('python.exe')
-BACKENDS=list(dict.fromkeys([HOME/'.venv'/'Scripts'/'python.exe',PY]))
+BACKENDS=list(dict.fromkeys([PY,HOME/'.venv'/'Scripts'/'python.exe']))
 from ui import INK as NAVY, GREEN as TEAL, BG, MUTED, WHITE, FONT
 import ui
 
@@ -119,7 +119,7 @@ class Window:
         self.device=tk.StringVar(value=tr('检测硬件编码…'))
         self.summary=tk.StringVar(value='')
         self.note=tk.StringVar(value=tr('双击结果可打开样片目录或成片。原文件始终保留。'))
-        r.title(tr('ClearFrame 1.13.0   /   视频压缩与剪辑'))
+        r.title(tr('ClearFrame 1.13.1   /   视频压缩与剪辑'))
         r.configure(bg=BG)
         self.scale=ui.scale(r)
         if not r.winfo_ismapped():
@@ -132,7 +132,7 @@ class Window:
         header.pack(fill='x')
         ui.mark(header).pack(side='left',padx=(24,11),pady=14)
         self.label(header,'ClearFrame',17,NAVY,True).pack(side='left')
-        self.label(header,'1.13.0',9,MUTED).pack(side='left',padx=(8,0),pady=(5,0))
+        self.label(header,'1.13.1',9,MUTED).pack(side='left',padx=(8,0),pady=(5,0))
         self.languages=ttk.Combobox(header,values=i18n.LABELS,width=11,state='readonly',font=(FONT,10))
         self.languages.current(i18n.CODES.index(i18n.language()))
         self.languages.pack(side='right',padx=(16,24))
