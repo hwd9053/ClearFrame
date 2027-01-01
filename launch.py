@@ -49,15 +49,15 @@ def prepare():
     exe = folder / 'Scripts' / 'python.exe'
     print(f'正在准备项目环境 / Preparing local environment   {folder}', flush=True)
     if not folder.exists():
-        subprocess.run([sys.executable, '-I', '-B', '-m', 'venv', str(folder)], check=True)
+        subprocess.run([sys.executable, '-I', '-B', '-X', 'utf8', '-m', 'venv', str(folder)], check=True)
     prefix_check = ('import sys, pathlib; '
                     'sys.exit(0 if sys.prefix != sys.base_prefix and '
                     'pathlib.Path(sys.prefix).resolve() == pathlib.Path(sys.argv[1]).resolve() else 1)')
-    subprocess.run([exe, '-I', '-B', '-c', prefix_check, folder], check=True)
-    pip = [exe, '-I', '-B', '-m', 'pip']
+    subprocess.run([exe, '-I', '-B', '-X', 'utf8', '-c', prefix_check, folder], check=True)
+    pip = [exe, '-I', '-B', '-X', 'utf8', '-m', 'pip']
     if subprocess.run(pip + ['--version'], stdout=subprocess.DEVNULL,
                       stderr=subprocess.DEVNULL).returncode:
-        subprocess.run([exe, '-I', '-B', '-m', 'ensurepip', '--upgrade'], check=True)
+        subprocess.run([exe, '-I', '-B', '-X', 'utf8', '-m', 'ensurepip', '--upgrade'], check=True)
     print('正在安装 PyAV 和 Pillow，首次运行可能需要联网。 / Installing dependencies…', flush=True)
     env = os.environ.copy()
     for name in ('PIP_USER', 'PIP_TARGET', 'PIP_PREFIX', 'PIP_ROOT'):
