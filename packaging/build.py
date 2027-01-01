@@ -36,8 +36,10 @@ def bundle(base):
     shutil.move(base / 'ClearFrame.exe', app)
     code = app / 'app'
     code.mkdir()
-    for name in ('ClearFrame', 'engine', 'preview', 'preview_worker', 'i18n', 'clocktext', 'mkv_display', 'ui', 'quality'):
+    for name in ('ClearFrame', 'engine', 'preview', 'preview_worker', 'i18n', 'clocktext', 'mkv_display', 'ui', 'quality', 'timeline', 'portrait'):
         shutil.copy(ROOT / (name + '.py'), code)
+    shutil.copy(ROOT / 'faces.ps1', code)
+    shutil.copy(HERE / 'Start.cmd', app)
     for name in ('LICENSE', '使用说明.txt'):
         shutil.copy(ROOT / name, app)
     shutil.copy(HERE / 'Readme.txt', app)

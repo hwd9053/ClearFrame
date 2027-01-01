@@ -1,12 +1,17 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-if not exist ".venv\Scripts\pythonw.exe" goto setup
-start "" ".venv\Scripts\pythonw.exe" -X utf8 "ClearFrame.py"
+set "P=.venv\Scripts\python.exe"
+if not exist "%P%" goto missing
+if /i "%~1"=="--check" goto check
+"%P%" -B -X utf8 ClearFrame.py
+if errorlevel 1 goto failed
+exit /b 0
+:check
+"%P%" -B -X utf8 -c "import ClearFrame,av,PIL,engine;print(ClearFrame.probe());print('PyAV',av.__version__)"
 exit /b %errorlevel%
-:setup
-chcp 65001 >nul
-echo Run Install.cmd first to set up ClearFrame.
-echo 请先运行 Install.cmd 安装 ClearFrame 的依赖。
+:missing
+echo Run Install.cmd first, or use the portable package.
+:failed
 pause
 exit /b 1

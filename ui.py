@@ -19,22 +19,26 @@ FONT = 'Microsoft YaHei UI'
 MONO = 'Consolas'
 
 
-def _tile(root, fill, border, radius=7):
-    """A stretchable tile for a ttk element, with transparent corners."""
-    n = radius * 2 + 1
-    tile = tk.PhotoImage(master=root, width=n, height=n)
-    for y in range(n):
-        for x in range(n):
-            d = math.hypot(x-radius, y-radius)
-            if d <= radius + .4:
-                tile.put(border if d > radius - .6 else fill, (x, y))
+def _tile(root, fill, border, radius=7, center=(1, 1)):
+    # ttk tiles the center rather than stretching it. A 1px center on a wide
+    # control triggers thousands of GDI blits. Keep only the corners small.
+    w, h = (radius*2 + n for n in center)
+    tile = tk.PhotoImage(master=root, width=w, height=h)
+    for y in range(h):
+        dy = max(0, radius-min(y,h-1-y))
+        outer = radius - int(math.sqrt((radius+.4)**2 - dy**2))
+        tile.put(border, (outer, y, w-outer, y+1))
+        if dy < radius:
+            inner = radius - int(math.sqrt((radius-.6)**2 - dy**2))
+            tile.put(fill, (inner, y, w-inner, y+1))
     root._ui_tiles.append(tile)
     return tile
 
 
 def _element(root, style, name, colors):
-    tiles = [(state, _tile(root, fill, edge)) for state, fill, edge in colors]
-    style.element_create(name, 'image', tiles[0][1], *tiles[1:], border=7, padding=0, sticky='nsew')
+    tiles = [(state, _tile(root, fill, edge, center=(128, 24))) for state, fill, edge in colors]
+    style.element_create(name, 'image', tiles[0][1], *tiles[1:],
+                         border=7, width=15, height=15, padding=0, sticky='nsew')
 
 
 def scale(root):
@@ -229,12 +233,15 @@ def scrollable(tree, dark=False, horizontal=True):
         style = ('Dark.' if dark else '') + orient + '.TScrollbar'
         bar = ttk.Scrollbar(area, orient=orient.lower(), style=style, command=getattr(tree,axis+'view'))
         bar.grid(row=row,column=column,sticky='nsew')
+        shown = True
         def update(first,last):
+            nonlocal shown
             bar.set(first,last)
-            if float(first)<=0 and float(last)>=1:
-                bar.grid_remove()
-            else:
-                bar.grid()
+            needed = float(first)>0 or float(last)<1
+            if needed == shown:return
+            shown = needed
+            if shown:bar.grid()
+            else:bar.grid_remove()
         tree.configure(**{axis+'scrollcommand':update})
     attach('y','Vertical',0,1)
     if horizontal:

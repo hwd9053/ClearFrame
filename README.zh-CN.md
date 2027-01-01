@@ -4,7 +4,7 @@
 
 **先看画质能否达标，再看能省多少空间。** ClearFrame 是一款 Windows 本地视频压缩工具。它用 NVIDIA NVENC 或 Intel QSV 试压多个片段，自动跳过画质不达标或预计收益太低的视频。支持批量转为 AV1 或 H.265（HEVC），也可以无损剪辑、合并片段。
 
-[**下载 Windows x64 免安装版 ZIP**](https://github.com/hwd9053/ClearFrame/releases/download/v1.12.0/ClearFrame-1.12.0-Windows-x64.zip) · [发布说明](https://github.com/hwd9053/ClearFrame/releases/tag/v1.12.0) · [快速开始](#快速开始) · [真实试压记录](#哪些视频值得压缩)
+[**下载 Windows x64 免安装版 ZIP**](https://github.com/hwd9053/ClearFrame/releases/download/v1.13.0/ClearFrame-1.13.0-Windows-x64.zip) · [发布说明](https://github.com/hwd9053/ClearFrame/releases/tag/v1.13.0) · [快速开始](#快速开始) · [真实试压记录](#哪些视频值得压缩)
 
 ## 哪些视频值得压缩？
 
@@ -42,7 +42,7 @@
 ### 整片压缩如何做决定
 
 1. **分散取样。** 不足 15 秒的短片直接测试全片。15 秒到不足 10 分钟取 3 段，10 分钟及以上取 5 段，每段 4 秒。
-2. **筛选画质。** 选择 SSIM、VMAF 或智能模式。每个 CQ / ICQ 档位都看各段均分中的最低值，任何一段不达标就淘汰该档位。
+2. **筛选画质。** 选择 SSIM、VMAF、智能或人物细节优先模式。每个 CQ / ICQ 档位都看各段均分中的最低值，任何一段不达标就淘汰该档位。
 3. **估算收益。** 在试过且达标的档位中，选择预计文件最小的一档。估算计入音频，默认跳过预计节省不足 20% 的视频。
 4. **检查成片。** 按实际文件大小再次判断收益。标准模式抽查成片片段，严格模式还会解码全片。快速模式沿用试压分数，仅适用于单独选择 SSIM 或 VMAF。
 
@@ -62,8 +62,8 @@
 
 **Windows 10 / 11 x64** · 简体中文与英文界面 · [MITNC-1.1](LICENSE)
 
-1. [下载免安装版 ZIP](https://github.com/hwd9053/ClearFrame/releases/download/v1.12.0/ClearFrame-1.12.0-Windows-x64.zip)，**完整解压**到可写目录。升级时请解压到新目录。
-2. 双击 **ClearFrame.exe**，保留同目录的 `app` 和 `runtime` 文件夹。无需另装 Python。
+1. [下载免安装版 ZIP](https://github.com/hwd9053/ClearFrame/releases/download/v1.13.0/ClearFrame-1.13.0-Windows-x64.zip)，**完整解压**到可写目录。升级时请解压到新目录。
+2. 双击 **ClearFrame.exe**，保留同目录的 `app` 和 `runtime` 文件夹。无需另装 Python。也可在 PowerShell 运行 `.\Start.cmd` 查看控制台输出，或用 `.\Start.cmd --check` 检查依赖和编码器识别结果。
 3. 点击 **添加视频** 或 **添加文件夹**。建议先用一段短视频试试，确认输出目录和播放效果后再批量处理。
 
 <details>
@@ -77,7 +77,7 @@
 
 ClearFrame 保留原片，默认将结果保存到 `ClearFrame_Output`，遇到同名文件默认跳过。
 
-**界面语言** · ClearFrame 1.12 首次启动时跟随 Windows 显示语言，中文系统默认简体中文，其他系统默认英文。在主窗口空闲时，使用右上角的下拉菜单选择 **简体中文** 或 **English**。切换立即生效，下次启动沿用选择。已有任务记录和报告保留原语言。
+**界面语言** · ClearFrame 1.13 首次启动时跟随 Windows 显示语言，中文系统默认简体中文，其他系统默认英文。在主窗口空闲时，使用右上角的下拉菜单选择 **简体中文** 或 **English**。切换立即生效，下次启动沿用选择。已有任务记录和报告保留原语言。
 
 ## 多段剪辑示例
 
@@ -131,6 +131,12 @@ ClearFrame 保留原片，默认将结果保存到 `ClearFrame_Output`，遇到�
 
 单独选择 **VMAF** 时也使用连续帧，P5 和最弱一秒仅供参考。评分使用当前 libvmaf 的默认模型。与旧版抽帧分数比较时请重新试压。
 
+### 人物细节与时间戳修复
+
+选择 **指标 → 人物细节优先**，在智能模式的基础上增加脸颊纹理检查。程序通过 Windows PowerShell 5.1 调用系统的人脸检测功能，检测在本机完成。最多增加 4 个片段，仅用于检查画质。组件不可用或没有找到合适的人脸时，程序会提示并回退到智能模式。抽样仍可能遗漏细节，正式压缩前建议先看试压样片。
+
+试压和正式压缩都会自动修复可确认的时间戳重复、倒退等问题。修复后逐帧复核成片时间戳，遇到无法确认的异常时停止正式编码。原片保持不变，无损直拷剪辑保留原始时间戳。
+
 ### 用自己的视频做对比
 
 用标准或严格模式完成整片压缩。打开 [case_report.py](tools/case_report.py)，点击 **Download raw file**，将脚本放在 ClearFrame.exe 旁边。在该目录打开 PowerShell，把下面的路径换成自己的 CSV 报告路径。
@@ -139,16 +145,16 @@ ClearFrame 保留原片，默认将结果保存到 `ClearFrame_Output`，遇到�
 .\runtime\python.exe .\case_report.py "C:\Videos\report.csv"
 ```
 
-脚本在本地读取 ClearFrame 1.12 的中英文报告，输出 Markdown 表格。只收录已完成的整片压缩，省略文件名、路径、剪辑和跳过的任务。节省比例按实际字节数计算。**Test min** 为试压最低分，**Output mean** 为成片分段或抽帧均分，快速复核显示 **N/A**。分享前请检查表格，并注明显卡型号和素材类型。
+脚本在本地读取 ClearFrame 1.13 的中英文报告，输出 Markdown 表格。只收录已完成的整片压缩，省略文件名、路径、剪辑和跳过的任务。节省比例按实际字节数计算。**Test min** 为试压最低分，**Output mean** 为成片分段或抽帧均分，快速复核显示 **N/A**。分享前请检查表格，并注明显卡型号和素材类型。
 
 报告包含本地文件路径，公开反馈前请删除个人信息。详细限制和各版本功能见 [使用说明](使用说明.txt)。
 
 ## 开发与测试
 
-在项目根目录运行以下命令。单元测试只使用 Python 标准库。第二条命令会在临时目录生成测试画面，需要已安装项目依赖和支持 H.264、AV1 编码的 NVIDIA 显卡。
+在项目根目录运行以下命令。请先运行 **Install.cmd** 安装依赖，人物细节测试需要 PyAV。第二条命令会在临时目录生成测试画面，需要已安装项目依赖和支持 H.264、AV1 编码的 NVIDIA 显卡。
 
 ```powershell
-py -3 -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
 .\.venv\Scripts\python.exe selftest.py
 ```
 

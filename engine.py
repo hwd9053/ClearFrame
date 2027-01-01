@@ -9,11 +9,15 @@ from i18n import tr
 import i18n
 import quality
 
+import portrait
 smart=False
+portrait_mode=False
+preset='p6'
+temporal=False
 from clocktext import clock
 
 EXT = {'.mp4','.mkv','.mov','.m4v','.avi','.webm','.mts','.ts','.m2ts','.flv','.wmv','.mpg','.mpeg'}
-class Skip(Exception): pass
+from timeline import Skip, TimingSkip, TimingLog, repair, nearby
 class Stop(Exception): pass
 
 def send(**event):
@@ -28,7 +32,9 @@ def progress(state):
 def enc_params(cq,encoder):
     if encoder.endswith('_qsv'):
         return dict(preset='slow',global_quality=str(cq),b='0')
-    return dict(preset='p6', tune='hq', rc='vbr', cq=str(cq), b='0')
+    opts=dict(preset=preset,tune='hq',rc='vbr',cq=str(cq),b='0')
+    if temporal:opts['temporal-aq']='1'
+    return opts
 
 def test(codec):
     e=av.CodecContext.create(codec,'w')
@@ -37,6 +43,8 @@ def test(codec):
     e.framerate=Fraction(30)
     e.options=enc_params(22,codec)
     e.open()
+    if temporal and codec.endswith('_nvenc') and 'temporal-aq' in e.options:
+        raise RuntimeError(tr('当前编码器不支持时间 AQ'))
     if not e.encode(av.VideoFrame(640,360,e.pix_fmt))+e.encode(None):
         raise RuntimeError(tr('没有编码输出'))
 
@@ -132,15 +140,21 @@ def guard(frame):
         raise Skip(tr('HDR、广色域、全范围、10 位或特殊像素格式'))
     if frame.rotation or frame.interlaced_frame or frame.is_corrupt:
         raise Skip(tr('旋转、隔行或损坏的画面'))
-    if any(any(x in str(s.type) for x in ('DOVI','HDR','MASTERING','CONTENT_LIGHT')) for s in frame.side_data):
-        raise Skip(tr('检测到 HDR 元数据'))
+    # PyAV 18 iterates side-data type keys. Older versions may yield SideData.
+    for entry in frame.side_data:
+        kind=getattr(entry,'type',entry)
+        if any(x in str(kind) for x in ('DOVI','HDR','MASTERING','CONTENT_LIGHT')):
+            raise Skip(tr('检测到 HDR 元数据'))
 
 def seek(f,v,start):
     if start>0 and (v.start_time is None or start>float(v.start_time*v.time_base)+.000001):f.seek(int(start/v.time_base),stream=v,backward=True)
 
-def transcode(src,out,cq,info,segment=None,cut=None):
+def transcode(src,out,cq,info,segment=None,cut=None,timing=None):
     if out.exists() or src.resolve()==out.resolve():raise Skip(tr('临时目标已存在'))
-    count,packets,w,h,sar,edges=_encode(src,out,cq,info,segment,cut)
+    try:
+        count,packets,w,h,sar,edges=_encode(src,out,cq,info,segment,cut,timing)
+    finally:
+        if timing and not segment:timing.flush()
     if sar!=1 and out.suffix.lower()=='.mkv':
         # Some encoders emit square-pixel AV1 even when given an explicit SAR.
         # Set the Matroska display fields on this new scratch file, before validation.
@@ -151,7 +165,7 @@ def transcode(src,out,cq,info,segment=None,cut=None):
             raise Skip(tr('无法精确保留 MKV 显示比例，请尝试 MP4 · ')+str(exc)) from exc
     return count,packets,edges
 
-def _encode(src,out,cq,info,segment=None,cut=None):
+def _encode(src,out,cq,info,segment=None,cut=None,timing=None):
     dur,first,_,_,fps,origin=info
     begin,length=segment or (first,dur)
     mp4=out.suffix.lower()=='.mp4'
@@ -159,7 +173,7 @@ def _encode(src,out,cq,info,segment=None,cut=None):
         vin=f.streams.video[0]
         vin.thread_type='AUTO'
         vin.thread_count=4
-        if segment: seek(f,vin,begin)
+        if segment: seek(f,vin,begin-PREROLL)
         elif cut:cut_seek(f,vin,cut[0])
         vo=dest.add_stream(codec,rate=vin.average_rate,options=enc_params(cq,codec))
         if mp4 and codec.startswith('hevc'): vo.codec_context.codec_tag='hvc1'
@@ -190,76 +204,80 @@ def _encode(src,out,cq,info,segment=None,cut=None):
         edges={}
         shifts={}
         anchor=None
-        previous=None
         tick=0
-        for packet in f.demux(*([vin] if segment else list(f.streams))):
-            check()
-            if packet.stream.index!=vin.index:
-                if packet.size:
-                    if packet.pts is None and packet.dts is None: raise Skip(tr('附属轨道时间戳缺失'))
-                    if cut and not trim_aux(packet,*cut):continue
-                    new_stream=copies[packet.stream.index]
-                    if packet.stream.type in ('audio','subtitle'):
-                        key=new_stream.index
-                        if key not in edges:
-                            audible=audible_start(packet)
-                            # Matroska re-applies AAC priming at a new stream boundary.
-                            # Check the effective first sample, and the unmodified last PTS.
-                            if cut and not mp4 and packet.stream.name=='aac' and packet.stream.codec_context.delay:
-                                audible=stamp(packet)+Fraction(packet.stream.codec_context.delay,packet.stream.sample_rate)
-                            edges[key]=[packet.stream.type,audible,stamp(packet),stamp(packet)]
-                            shifts[key]=round(origin/packet.time_base)
-                        edges[key][3]=stamp(packet)
-                        delta=shifts[key]
-                        if packet.pts is not None:packet.pts-=delta
-                        if packet.dts is not None:packet.dts-=delta
-                    packet.stream=new_stream
-                    dest.mux(packet)
-                    packets+=1
-                continue
-            for frame in packet.decode():
-                if frame.pts is None: raise Skip(tr('视频时间戳缺失'))
-                t=frame.time
-                if cut:
-                    if t+1e-6<begin:continue
-                    if t>=begin+length-1e-6:
-                        if t>begin+length+2:break
+        def selected():
+            nonlocal packets
+            for packet in f.demux(*([vin] if segment else list(f.streams))):
+                check()
+                if packet.stream.index!=vin.index:
+                    if packet.size:
+                        if packet.pts is None and packet.dts is None: raise Skip(tr('附属轨道时间戳缺失'))
+                        if cut and not trim_aux(packet,*cut):continue
+                        new_stream=copies[packet.stream.index]
+                        if packet.stream.type in ('audio','subtitle'):
+                            key=new_stream.index
+                            if key not in edges:
+                                audible=audible_start(packet)
+                                # Matroska re-applies AAC priming at a new stream boundary.
+                                # Check the effective first sample, and the unmodified last PTS.
+                                if cut and not mp4 and packet.stream.name=='aac' and packet.stream.codec_context.delay:
+                                    audible=stamp(packet)+Fraction(packet.stream.codec_context.delay,packet.stream.sample_rate)
+                                edges[key]=[packet.stream.type,audible,stamp(packet),stamp(packet)]
+                                shifts[key]=round(origin/packet.time_base)
+                            edges[key][3]=stamp(packet)
+                            delta=shifts[key]
+                            if packet.pts is not None:packet.pts-=delta
+                            if packet.dts is not None:packet.dts-=delta
+                        packet.stream=new_stream
+                        dest.mux(packet)
+                        packets+=1
+                    continue
+                for frame in packet.decode():
+                    if frame.pts is None: raise Skip(tr('视频时间戳缺失'))
+                    t=frame.time
+                    if (segment or cut) and t>begin+length+PREROLL:
+                        if segment or t>begin+length+2:return
                         continue
-                if segment and t+1e-6<begin: continue
-                if segment and t>=begin+length-1e-6: break
-                guard(frame)
-                stream_sar=vin.codec_context.sample_aspect_ratio
-                if stream_sar:
-                    if initial_codec_sar is not None and stream_sar!=initial_codec_sar:
-                        raise Skip(tr('编码过程中像素比例发生变化，未保存'))
-                    initial_codec_sar=stream_sar
-                if (frame.width,frame.height)!=(vo.width,vo.height): raise Skip(tr('分辨率发生变化'))
-                if previous is not None and t<=previous: raise Skip(tr('时间戳不连续'))
-                previous=t
-                if anchor is None: anchor=frame.pts if segment else round(origin/frame.time_base)
-                frame.pts-=anchor
-                frame.pict_type=0
-                for p in vo.encode(frame): dest.mux(p)
-                count+=1
-                if not segment and time.monotonic()>tick:
-                    progress(tr('整片编码  {0:.1f}%', min(100, (t - first) / dur * 100)))
-                    tick=time.monotonic()+.5
-            else: continue
-            break
+                    yield frame
+
+        bounds=(begin,length) if segment or cut else None
+        for frame in repair(selected(),fps,segment,timing,bounds):
+            t=frame.time
+            guard(frame)
+            stream_sar=vin.codec_context.sample_aspect_ratio
+            if stream_sar:
+                if initial_codec_sar is not None and stream_sar!=initial_codec_sar:
+                    raise Skip(tr('编码过程中像素比例发生变化，未保存'))
+                initial_codec_sar=stream_sar
+            if (frame.width,frame.height)!=(vo.width,vo.height): raise Skip(tr('分辨率发生变化'))
+            if anchor is None: anchor=frame.pts if segment else round(origin/frame.time_base)
+            frame.pts-=anchor
+            frame.pict_type=0
+            for p in vo.encode(frame): dest.mux(p)
+            count+=1
+            if not segment and time.monotonic()>tick:
+                progress(tr('整片编码  {0:.1f}%', min(100, (t - first) / dur * 100)))
+                tick=time.monotonic()+.5
         if count<1: raise Skip(tr('没有可编码帧'))
         for p in vo.encode(None): dest.mux(p)
         return count,packets,vin.width,vin.height,sar,edges
+
+PREROLL = .5
+
+def decoded_window(f,start,length):
+    v=f.streams.video[0]
+    for frame in f.decode(v):
+        check()
+        if frame.time is None:raise Skip(tr('视频时间戳缺失'))
+        if frame.time>start+length+PREROLL:break
+        yield frame
 
 def frames(f,start,length):
     v=f.streams.video[0]
     v.thread_type='AUTO'
     v.thread_count=4
-    seek(f,v,start)
-    for x in f.decode(v):
-        check()
-        if x.time+1e-6<start: continue
-        if x.time>=start+length-1e-6: break
-        yield x
+    seek(f,v,start-PREROLL)
+    yield from repair(decoded_window(f,start,length),float(v.average_rate),bounds=(start,length))
 
 def all_frames(container,expected_aux):
     # Count the copied tracks as we decode. No second read of the entire container.
@@ -280,7 +298,7 @@ def compare(src,out,info,segment=None,shots=None,expected_aux=None,ssim=False):
         if not segment:
             left.streams.video[0].thread_type='AUTO'
             left.streams.video[0].thread_count=4
-        ref=frames(left,begin,length) if segment else left.decode(video=0)
+        ref=frames(left,begin,length) if segment else repair(left.decode(video=0),fps)
         right.streams.video[0].thread_type='AUTO'
         right.streams.video[0].thread_count=4
         scores=[]
@@ -289,9 +307,12 @@ def compare(src,out,info,segment=None,shots=None,expected_aux=None,ssim=False):
         tick=0
         decoded=right.decode(video=0) if expected_aux is None else all_frames(right,expected_aux)
         aligned=False
+        last_out=None
         for n,(a,b) in enumerate(zip_longest(ref,decoded)):
             check()
-            if a is None or b is None or b.is_corrupt: raise Skip(tr('解码帧数或完整性不符'))
+            if a is None or b is None or b.is_corrupt or b.time is None: raise Skip(tr('解码帧数或完整性不符'))
+            if last_out is not None and b.time<=last_out:raise Skip(tr('成片时间戳未递增'))
+            last_out=b.time
             if n==0:
                 offset=b.time-a.time
                 if not segment and abs(offset+float(origin))>.15: raise Skip(tr('时间轴偏移过大'))
@@ -327,6 +348,12 @@ def compare(src,out,info,segment=None,shots=None,expected_aux=None,ssim=False):
         if not scores: raise Skip(tr('没有有效评分'))
         return sum(scores)/len(scores)
 
+def luma(frame):
+    small=frame.reformat(width=160,height=90,format='gray')
+    plane=small.planes[0]
+    buf=memoryview(plane)
+    return b''.join(buf[j*plane.line_size:j*plane.line_size+160] for j in range(90))
+
 def scene_plan(src,info,regular):
     dur,first=info[:2]
     if dur<15:return []
@@ -342,13 +369,19 @@ def scene_plan(src,info,regular):
             if any(start<t+span and t<start+2 for t,span in regular):continue
             progress(tr('分析运动、纹理与暗部 {0}/{1}',i+1,count))
             images=[]
-            for frame in interval(f,start+.75,.5,False):
-                if images and frame.time<start+1:continue
-                small=frame.reformat(width=160,height=90,format='gray')
-                plane=small.planes[0]
-                buf=memoryview(plane)
-                images.append(b''.join(buf[j*plane.line_size:j*plane.line_size+160] for j in range(90)))
-                if len(images)==2:break
+            try:
+                for frame in source_interval(f,start+.75,.5):
+                    if images and frame.time<start+1:continue
+                    images.append(luma(frame))
+                    if len(images)==2:break
+            except TimingSkip:
+                # Ranking is advisory. Preserve this candidate so the actual
+                # probe can report the problem and choose a substitute.
+                images=[]
+                for frame in interval(f,start+.75,.5,False):
+                    if images and frame.time<start+1:continue
+                    images.append(luma(frame))
+                    if len(images)==2:break
             if len(images)==2:probes.append((start,quality.features(*images)))
     return quality.challenges(probes,regular)
 
@@ -356,10 +389,14 @@ def scene_plan(src,info,regular):
 def trial_pairs(src,out,seg):
     with av.open(str(src)) as a,av.open(str(out)) as b:
         check_geometry(a.streams.video[0],b.streams.video[0],tr('样片'))
-        for i,(ref,dis) in enumerate(zip_longest(frames(a,*seg),b.decode(video=0))):
+        source=frames(a,*seg)
+        last_out=None
+        for i,(ref,dis) in enumerate(zip_longest(source,b.decode(video=0))):
             check()
             if ref is None or dis is None or dis.is_corrupt or dis.time is None or ref.time is None:
                 raise Skip(tr('解码帧数或完整性不符'))
+            if last_out is not None and dis.time<=last_out:raise Skip(tr('成片时间戳未递增'))
+            last_out=dis.time
             if not i:offset=dis.time-ref.time
             if abs(dis.time-ref.time-offset)>.005:raise Skip(tr('帧时间戳不匹配'))
             yield ref,dis
@@ -370,7 +407,8 @@ def review_pairs(a,b,start,length,offset,fps):
     dst=next(right,None)
     last=None
     try:
-        for ref in interval(a,start,length,False):
+        for ref in source_interval(a,start,length):
+            if ref.is_corrupt:raise Skip(tr('抽查帧损坏或没有时间戳'))
             t=ref.time
             while dst is not None and dst.time<t+offset-.005:
                 if last is not None:raise Skip(tr('抽查范围内有额外帧'))
@@ -401,9 +439,12 @@ def diagnostics(results,phase):
     return {phase+'_p5':round(p5,4),phase+'_worst':round(low.worst,4),phase+'_at':round(low.at,3)}
 
 
-def vmaf_review(src,out,info,offset,extra,target,origin,strict):
+def vmaf_review(src,out,info,offset,extra,target,origin,strict,faces=None):
     dur,first,_,_,fps,_=info
     plan=quality.review_plan(dur,windows(dur),[(t-first,n) for t,n in extra],strict)
+    face_windows={(t-first,n):(t,n) for t,n in faces.tracks} if faces else {}
+    plan=sorted(set(plan).union(face_windows))
+    measured={}
     results=[]
     with av.open(str(src)) as a,av.open(str(out)) as b:
         for f in (a,b):
@@ -412,7 +453,17 @@ def vmaf_review(src,out,info,offset,extra,target,origin,strict):
         for pos,length in plan:
             check()
             progress(tr('连续帧 VMAF  {0}/{1}',len(results)+1,len(plan)))
-            score=vmaf(review_pairs(a,b,first+pos,length,offset,fps),fps,origin)
+            pairs=review_pairs(a,b,first+pos,length,offset,fps)
+            seg=face_windows.get((pos,length))
+            if seg is not None:
+                meter=portrait.Texture(faces.tracks[seg])
+                score=vmaf(meter.pairs(pairs),fps,origin)
+                measured[seg]=meter.result()
+                send(face_review=faces.text(measured))
+                if not faces.passes(seg,measured[seg]):
+                    raise Skip(tr('成片人物纹理未达标 @ {0:.2f}s',first+pos-origin))
+            else:
+                score=vmaf(pairs,fps,origin)
             results.append(score)
             send(review_samples=' | '.join(f'{tm+first-origin:.2f}s {s.mean:.4f}' for (tm,_),s in zip(plan,results)),
                  **diagnostics(results,'review'))
@@ -511,9 +562,15 @@ def windows(dur):
     return [(0.,length)]+[((dur-length)*(i+rng.uniform(-.22,.22))/(count-1),length)
                           for i in range(1,count-1)]+[(dur-length,length)]
 
+def source_interval(f,t,length):
+    v=f.streams.video[0]
+    f.seek(int(max(float((v.start_time or 0)*v.time_base),t-PREROLL)/v.time_base),
+           stream=v,backward=True)
+    yield from repair(decoded_window(f,t,length),float(v.average_rate),bounds=(t,length))
+
 def interval(f,t,length,tail):
     v=f.streams.video[0]
-    # Seek slightly before the requested time to absorb muxer timestamp rounding.
+    # Decode the output unchanged. Never mask a timing error in a saved frame.
     f.seek(int(max(float((v.start_time or 0)*v.time_base),t-.08)/v.time_base),stream=v,backward=True)
     for x in f.decode(v):
         check()
@@ -541,7 +598,8 @@ def sampled(src,out,info,offset):
             graph=None
             local=[]
             last=None
-            for j,ref in enumerate(interval(a,start,length,tail)):
+            for j,ref in enumerate(source_interval(a,start,length)):
+                if ref.is_corrupt:raise Skip(tr('抽查帧损坏或没有时间戳'))
                 t=ref.time
                 while dst is not None and dst.time<t+offset-.005:
                     if last is not None:raise Skip(tr('抽查范围内有额外帧'))
@@ -576,7 +634,10 @@ def sampled(src,out,info,offset):
     return sum(values)/len(values)
 
 REVIEWS={'fast':'快速','standard':'标准','strict':'严格'}
-def review_file(src,out,counts,info,review,target,extra,origin):
+def review_file(src,out,counts,info,review,target,extra,origin,fixes=None,faces=None):
+    if fixes:
+        review='strict'
+        send(review_reason=tr('已修复时间戳，逐帧复核'),fast_review=False)
     if smart and review=='fast':review='standard'
     started=time.perf_counter()
     kind=tr(REVIEWS[review])
@@ -591,7 +652,7 @@ def review_file(src,out,counts,info,review,target,extra,origin):
             if review=='strict' or info[0]<25:
                 if review=='standard':kind=tr('标准（短片全检）')
                 compare(src,out,info,expected_aux=counts[1])
-            return vmaf_review(src,out,info,offset,extra,target,origin,review=='strict')
+            return vmaf_review(src,out,info,offset,extra,target,origin,review=='strict',faces)
         if review=='standard' and info[0]>=25:
             try:
                 value=sampled(src,out,info,offset)
@@ -673,6 +734,7 @@ def handle(src,root,trial,target,minimum,cap=44,force=False,container='auto',nam
     progress(tr('分析视频'))
     info=inspect(src)
     origin=info[1]
+    timing=TimingLog(origin,send)
     cut=None
     named=src
     if trim:
@@ -686,6 +748,18 @@ def handle(src,root,trial,target,minimum,cap=44,force=False,container='auto',nam
     send(media=label,seconds=round(dur,2),mbps=round(size*8/dur/1e6,2))
     regular=sample_plan(dur,first)
     extra=scene_plan(src,info,regular) if smart else []
+    tracks=portrait.plan(src,info,regular+extra,source_interval,check,progress) if portrait_mode else {}
+    faces=portrait.Limits(tracks,target,cap)
+    faces.origin=timing.origin
+    if portrait_mode:
+        if not tracks:
+            reason=tr('人脸检测组件不可用，已回退智能') if tracks is None else tr('未检测到合适的人脸，已回退智能')
+            send(face_status=reason,face_fallback=True,state=reason)
+        else:
+            for seg in tracks:
+                if seg not in regular and seg not in extra:extra.append(seg)
+            send(face_status=tr('已选 {0} 个人物片段',len(tracks)),face_fallback=False,
+                 face_times=' | '.join(f'{t-timing.origin:.2f}s' for t,n in tracks))
     segments=regular+extra
     if not cut:abr=audio_rate(src,regular,abr)
     if ff:send(vmaf_backend='PyAV' if ff=='pyav' else 'FFmpeg',smart_mode=smart,
@@ -701,7 +775,55 @@ def handle(src,root,trial,target,minimum,cap=44,force=False,container='auto',nam
         history=[]
         seed=min(28,cap)
         cache={}
+        if faces.tracks:
+            order.sort(key=lambda i:segments[i] not in faces.tracks)
         lead=order[0]
+
+        def trial_encode(index, path, level):
+            original=segments[index]
+            alternatives=nearby(original,segments,first,dur)
+            window=original
+            while True:
+                check()
+                try:
+                    transcode(src,path,level,info,window,timing=timing)
+                except TimingSkip as failure:
+                    if original in faces.tracks:raise
+                    window=next((w for w in alternatives if
+                                 w[0]+w[1] <= failure.left or w[0] > failure.right),None)
+                    if window is None:raise
+                    # This path belongs to this attempt in the private scratch directory.
+                    path.unlink(missing_ok=True)
+                    progress(tr('时间戳异常，附近补测 @ {0:.2f}s',window[0]-timing.origin))
+                    continue
+                if window!=original:
+                    segments[index]=window
+                    if index<len(regular):
+                        regular[index]=window
+                    else:
+                        extra[index-len(regular)]=window
+                        send(challenges=' | '.join(f'{t-origin:.2f}s' for t,_ in extra))
+                    timing.replace(original[0],window[0])
+                return window
+
+        def grade(path,seg,level):
+            pairs=trial_pairs(src,path,seg)
+            if seg not in faces.tracks:return vmaf(pairs,fps,origin)
+            meter=portrait.Texture(faces.tracks[seg])
+            result=vmaf(meter.pairs(pairs),fps,origin)
+            faces.checked[seg,level]=meter.result()
+            return result
+
+        if faces.tracks:
+            for i,(seg,regions) in enumerate(faces.tracks.items(),1):
+                progress(tr('校准人物纹理  {0}/{1}',i,len(faces.tracks)))
+                path=scratch/f'anchor{i}.{ext}'
+                transcode(src,path,faces.level,info,seg,timing=timing)
+                meter=portrait.Texture(regions)
+                for _ in meter.pairs(trial_pairs(src,path,seg)):pass
+                faces.set_reference(seg,meter.result())
+                path.unlink()
+            send(face_limit=f'{mode} {faces.level}  '+faces.text(faces.limits))
         if smart:
             # SSIM only orders the search. A low SSIM never rules out a VMAF candidate.
             seg=segments[lead]
@@ -710,7 +832,7 @@ def handle(src,root,trial,target,minimum,cap=44,force=False,container='auto',nam
                 check()
                 progress(tr('SSIM 初筛  {0} {1}',mode,seed))
                 probe=scratch/f'probe{seed}.{ext}'
-                transcode(src,probe,seed,info,seg)
+                seg=trial_encode(lead,probe,seed)
                 hint=compare(src,probe,info,seg,ssim=True)
                 cache[seed]=(probe,None)
                 if hint>=.99:lower=seed+1
@@ -728,14 +850,15 @@ def handle(src,root,trial,target,minimum,cap=44,force=False,container='auto',nam
                         probe=cache[seed][0]
                     else:
                         probe=scratch/f'probe{seed}.{ext}'
-                        transcode(src,probe,seed,info,seg)
-                    stats=vmaf(trial_pairs(src,probe,seg),fps,origin)
+                        seg=trial_encode(lead,probe,seed)
+                    stats=grade(probe,seg,seed)
                     cache[seed]=(probe,stats)
-                    if stats.passes(target):
+                    texture_ok=faces.passes(seg,faces.checked.get((seg,seed)))
+                    if stats.passes(target) and texture_ok:
                         lower=seed+1
                     else:
                         upper=seed-1
-                        history.append(f'{mode} {seed}    {stats.mean:.5f}    '+tr('未达标')+
+                        history.append(f'{mode} {seed}    {stats.mean:.5f}    '+(tr('未达标') if texture_ok else tr('纹理未达标'))+
                                        f'  P5 {stats.p5:.2f} · 1s {stats.worst:.2f} @ {stats.at:.2f}s')
                         send(cq=seed,score=round(stats.mean,5),history=' | '.join(history),
                              **diagnostics([stats],'trial'))
@@ -748,6 +871,8 @@ def handle(src,root,trial,target,minimum,cap=44,force=False,container='auto',nam
             clips={}
             scores=[]
             details=[]
+            texture_ok=True
+            local_scores={}
             passed=True
             for j,index in enumerate(order,1):
                 seg=segments[index]
@@ -757,13 +882,17 @@ def handle(src,root,trial,target,minimum,cap=44,force=False,container='auto',nam
                     out,result=cache.pop(cq)
                 else:
                     out=scratch/f'CQ{cq}_{index}.{ext}'
-                    transcode(src,out,cq,info,seg)
+                    seg=trial_encode(index,out,cq)
                 clips[index]=out
                 if ff:
-                    if result is None:result=vmaf(trial_pairs(src,out,seg),fps,origin)
+                    if result is None:result=grade(out,seg,cq)
                     details.append(result)
                     sc=result.mean
                     passed=result.passes(target) if smart else sc>=target
+                    if seg in faces.tracks:
+                        local_scores[seg]=faces.checked[seg,cq]
+                        texture_ok=faces.passes(seg,local_scores[seg])
+                        passed=passed and texture_ok
                 else:
                     sc=compare(src,out,info,seg)
                     passed=sc>=target
@@ -771,7 +900,8 @@ def handle(src,root,trial,target,minimum,cap=44,force=False,container='auto',nam
                 if not passed:break
             value=min(scores)
             stats=diagnostics(details,'trial') if details else {}
-            label=tr('未达标')
+            if local_scores:stats['face_trial']=faces.text(local_scores)
+            label=tr('未达标') if texture_ok else tr('纹理未达标')
             if passed:
                 video_bytes=sum(clips[k].stat().st_size for k in range(len(regular)))
                 estimated=video_bytes*dur/sum(n for _,n in regular)+abr*dur/8
@@ -790,7 +920,14 @@ def handle(src,root,trial,target,minimum,cap=44,force=False,container='auto',nam
                 if smart:
                     order.remove(index)
                     order.insert(0,index)
-            cq=(lo+hi+1)//2
+            # Test near the calibrated quality first. Avoid fully scoring
+            # every window at overly expensive levels after a narrow miss.
+            if faces.tracks and not passed and lo<=faces.level<=hi:
+                cq=faces.level
+            elif faces.tracks and not passed and cq==faces.level:
+                cq=hi
+            else:
+                cq=(lo+hi+1)//2
             for clip in clips.values():
                 if not best or clip not in best[3]: clip.unlink(missing_ok=True)
         if best is None: raise Skip(tr('{0} 14–{1} 未找到达标档位', mode, cap))
@@ -812,21 +949,25 @@ def handle(src,root,trial,target,minimum,cap=44,force=False,container='auto',nam
             keep=available(keep,True)
             ready.rename(keep)
             send(result=str(keep))
-            if gain<0:return tr('试压完成 · 预计增大')
-            return tr('试压完成') if gain>=minimum else tr('试压完成 · 收益低')
+            result=tr('试压完成') if gain>=minimum else tr('试压完成 · 收益低')
+            if gain<0:result=tr('试压完成 · 预计增大')
+            if timing.replacements:return result+tr(' · 已补测')
+            if timing.events:return result+tr(' · 样片时间戳已修复')
+            return result
         if gain<0 and not force:raise Skip(tr('预计增大，保留原片'))
         if gain<minimum and not force: raise Skip(tr('预计节省不足') + (tr('（已到 {0} 上限）', mode) if cq==cap else ''))
         if shutil.disk_usage(root).free<estimated*1.1+128*1024**2: raise Skip(tr('预计可用空间不足'))
         out=scratch/tr('{0}.处理中.{1}', dest.stem, ext)
         started=time.perf_counter()
-        counts=transcode(src,out,cq,info,cut=cut)
+        counts=transcode(src,out,cq,info,cut=cut,timing=timing)
         send(encode_seconds=round(time.perf_counter()-started,2))
         actual=out.stat().st_size
         gain=100*(1-actual/size)
         send(gain=round(gain,1),actual=actual)
         if not partial and actual>size:raise Skip(tr('实际增大，未保存成片'))
         if not partial and (gain<minimum or actual>=size): raise Skip(tr('实际节省不足'))
-        value=review_clip(src,out,counts,info,cut,extra,target,origin) if cut else review_file(src,out,counts,info,review,target,extra,origin)
+        fixes=timing.full_repairs
+        value=review_clip(src,out,counts,info,cut,extra,target,origin,faces) if cut else review_file(src,out,counts,info,review,target,extra,origin,fixes,faces)
         if value is not None:
             send(score=round(value,5))
             if not value>=target: raise Skip(tr('成片抽帧均分未达标'))
@@ -895,10 +1036,9 @@ def cut_plan(src,trim,compressed):
     progress(tr('定位剪辑起点'))
     with av.open(str(src)) as f:
         v=f.streams.video[0]
-        seek(f,v,float(begin))
         start=None
         if compressed:
-            for fr in f.decode(v):
+            for fr in frames(f,float(begin),float(limit-begin)):
                 check()
                 if fr.pts is None:raise Skip(tr('剪辑起点时间戳缺失'))
                 t=fr.pts*fr.time_base
@@ -906,6 +1046,7 @@ def cut_plan(src,trim,compressed):
                     start=t
                     break
         else:
+            seek(f,v,float(begin))
             for p in f.demux(v):
                 check()
                 if not p.size or not p.is_keyframe:continue
@@ -927,15 +1068,16 @@ def cut_plan(src,trim,compressed):
     last=None
     with av.open(str(src)) as f:
         v=f.streams.video[0]
-        seek(f,v,float(max(start,limit-1)))
         if compressed:
-            for fr in f.decode(v):
-                check()
-                if fr.pts is None:raise Skip(tr('剪辑终点时间戳缺失'))
+            near=float(max(start,limit-1))
+            for fr in frames(f,near,float(limit)-near+float(2*step)):
                 t=fr.pts*fr.time_base
-                if t>=limit:break
+                if t>=limit:
+                    if last is not None:last=t
+                    break
                 if t>=start:last=t+(fr.duration*fr.time_base if fr.duration else step)
         else:
+            seek(f,v,float(max(start,limit-1)))
             # Stop before the first reference picture outside the requested range.
             # Dependent B pictures cannot be retained without that reference.
             for p in f.demux(v):
@@ -1072,7 +1214,7 @@ def cut_params(src,trim,info):
     send(video_start=round(float(start),6),timeline_shift=round(float(-start),6),size=size)
     return (dur,float(start),round(audio*8/dur),info[3],info[4],start),suffix,size,(start,stop)
 
-def review_clip(src,out,counts,info,cut,extra,target,origin):
+def review_clip(src,out,counts,info,cut,extra,target,origin,faces=None):
     started=time.perf_counter()
     progress(tr('复核选段帧数、音轨与画质'))
     try:
@@ -1093,7 +1235,7 @@ def review_clip(src,out,counts,info,cut,extra,target,origin):
         verify_sync(out,counts[2],info[1],offset)
         seg=info[1],info[0]
         value=compare(src,out,info,segment=seg,expected_aux=counts[1])
-        if ff:return vmaf_review(src,out,info,offset,extra,target,origin,True)
+        if ff:return vmaf_review(src,out,info,offset,extra,target,origin,True,faces)
         send(score_origin=tr('选段抽帧均分'))
         return value
     finally:send(review_done=tr('选段全检'),review_seconds=round(time.perf_counter()-started,3))
@@ -1270,6 +1412,17 @@ def joined_job(src,folder,trims,job):
             row={}
             def note(**event):
                 row.update(event)
+                if any(k.startswith('face_') for k in event):
+                    group=rows+[row]
+                    outer(face_fallback=any(r.get('face_fallback') for r in group),
+                          **{k:' | '.join(f'[{j}] '+r[k] for j,r in enumerate(group,1) if r.get(k))
+                             for k in ('face_status','face_times','face_limit','face_trial','face_review')})
+                if 'pts_details' in event or 'pts_retests' in event:
+                    group=rows+[row]
+                    outer(pts_count=sum(r.get('pts_count',0) for r in group),
+                          pts_full=sum(r.get('pts_full',0) for r in group),
+                          **{k:' | '.join(f'[{j}] '+r[k] for j,r in enumerate(group,1) if r.get(k))
+                             for k in ('pts_details','pts_retests')})
                 if 'state' in event:outer(state=tr('第 {0}/{1} 段 · ', i, len(trims))+event['state'])
             send=note
             try:
@@ -1333,12 +1486,15 @@ def scan(paths,root):
             yield p,root
 
 def main(job):
-    global codec,cancel,ff,send,smart
+    global codec,cancel,ff,send,smart,portrait_mode,preset,temporal
     i18n.set_language(job.get('language','zh'))
     codec=job['codec']
     cancel=Path(job['cancel']).resolve()
     ff=job.get('ff')
-    smart=bool(job.get('smart') and job.get('compress',True))
+    portrait_mode=bool(job.get('portrait') and job.get('compress',True))
+    smart=bool((job.get('smart') or portrait_mode) and job.get('compress',True))
+    preset='p7' if job.get('preset')=='p7' else 'p6'
+    temporal=bool(codec.endswith('_nvenc') and job.get('temporal'))
     if smart and not ff:raise ValueError(tr('智能模式需要 libvmaf'))
     target=job['target']
     root=Path(job['root']).resolve()
@@ -1359,7 +1515,8 @@ def main(job):
     except Exception as exc:
         raise RuntimeError(tr('{0} 无法启动。请检查显卡驱动或切换编码设备。{1}', codec, exc)) from exc
     send(state=tr('扫描文件夹…'))
-    files=list(scan(paths,root))
+    excluded={Path(s) for s in job.get('exclude',())}
+    files=[(src,folder) for src,folder in scan(paths,root) if src not in excluded]
     if not files: raise ValueError(tr('没有找到支持的视频'))
     report=root/(time.strftime(tr('报告_%Y%m%d_%H%M%S_'))+uuid.uuid4().hex[:5]+'.csv')
     tasks=[(src,folder,part,k) for src,folder in files
@@ -1368,9 +1525,11 @@ def main(job):
     emit=send
     keys='file media seconds mbps size metric target cq score estimated actual gain state result encoder cap audio_kbps samples history encode_seconds container planned trial_score review_mode review_done review_seconds score_origin review_samples review_reason sar dar out_sar out_dar video_start timeline_shift out_video_start sync_result sync_error_ms operation requested cut_start cut_end original_seconds source_size copy_verified cut_range part_scores segment_index'.split()
     keys+='smart_mode vmaf_backend challenges trial_p5 trial_worst trial_at review_p5 review_worst review_at'.split()
+    keys+='pts_count pts_full pts_details pts_retests'.split()
+    keys+='nv_settings face_status face_times face_limit face_trial face_review face_fallback'.split()
     with report.open('x',encoding='utf-8-sig',newline='') as stream:
         writer=csv.writer(stream)
-        writer.writerow(tr('源文件 编码与分辨率 秒 Mbps 原片或选段字节 指标 目标 CQ或ICQ 得分 估算字节 成片字节 节省百分比 状态 输出 目标编码 参数上限 音频kbps 样本数 试压明细 整片转码秒数 封装 目标成片 试压最低分 复核模式 执行方式 复核秒数 得分来源 抽查片段 升级原因 原片SAR 原片DAR 成片SAR 成片DAR 原视频起点秒 统一平移秒 成片视频起点秒 原轨道相对视频起点 首尾最大变化毫秒 操作 指定区间 实际起点 实际终点 原片时长 原文件字节 码流一致 实际区间 分段档位和得分 片段序号').split()+tr('智能模式 VMAF引擎 挑战片段起点 试压P5 试压最弱一秒 试压最弱位置秒 成片P5 成片最弱一秒 成片最弱位置秒').split())
+        writer.writerow(tr('源文件 编码与分辨率 秒 Mbps 原片或选段字节 指标 目标 CQ或ICQ 得分 估算字节 成片字节 节省百分比 状态 输出 目标编码 参数上限 音频kbps 样本数 试压明细 整片转码秒数 封装 目标成片 试压最低分 复核模式 执行方式 复核秒数 得分来源 抽查片段 升级原因 原片SAR 原片DAR 成片SAR 成片DAR 原视频起点秒 统一平移秒 成片视频起点秒 原轨道相对视频起点 首尾最大变化毫秒 操作 指定区间 实际起点 实际终点 原片时长 原文件字节 码流一致 实际区间 分段档位和得分 片段序号').split()+tr('智能模式 VMAF引擎 挑战片段起点 试压P5 试压最弱一秒 试压最弱位置秒 成片P5 成片最弱一秒 成片最弱位置秒').split()+tr('时间戳异常位置数 正式编码修复帧数 时间戳处理明细 试压补测起点').split()+tr('NVIDIA设置 人物检测 人物片段起点 纹理门槛 试压纹理 成片纹理 回退智能').split())
         for index,(src,folder,trim,k) in enumerate(tasks,1):
             check()
             row={}
@@ -1379,6 +1538,8 @@ def main(job):
                 row.update(values)
                 emit(**values)
             send=record
+            if compress and codec.endswith('_nvenc'):
+                send(nv_settings='NVENC '+preset.upper()+' · '+tr('时间 AQ')+' '+(tr('开') if temporal else tr('关')))
             review=job.get('review','standard')
             if smart and review=='fast':review='standard'
             send(file=str(src),index=index,stream_copy=not compress,fast_review=compress and not trims and review=='fast',segment_index=(f'{k}/{len(trims)}' if not joined and len(trims)>1 else ''))

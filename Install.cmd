@@ -2,7 +2,9 @@
 setlocal
 cd /d "%~dp0"
 if exist ".venv\Scripts\python.exe" goto deps
-py -3 -m venv .venv
+py -3.13 -m venv .venv
+if not errorlevel 1 goto deps
+py -3.12 -m venv .venv
 if errorlevel 1 goto fail
 :deps
 ".venv\Scripts\python.exe" -m pip install --only-binary=:all: -r requirements.txt

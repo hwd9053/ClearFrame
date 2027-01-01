@@ -1,3 +1,29 @@
+ClearFrame 1.13.0  |  Windows 10/11 x64  |  Intel QSV / NVIDIA NVENC
+
+在「指标」中选择「人物细节优先」。默认 SSIM 和原有智能模式保持不变。新模式在 VMAF 与最低片段质量检查之外，使用 Windows 本地人脸检测对脸颊纹理做抽样比较。检测不到合适人脸或组件不可用时会提示回退到智能模式。抽样可能遗漏人脸，也可能误检，不能保证所有细节无损。
+更多设置可切换 NVIDIA P6/P7 和时间 AQ。默认 P6、时间 AQ 关闭，空间 AQ 不主动启用。参数上限支持 24、26、28、29 等。可先用 AV1 NVENC、人物细节优先、96、上限 29 试压。选段小于 15 秒时会对该段整体试压。
+检测仅在本机进行。人物模式使用 Windows PowerShell 5.1 和系统 FaceAnalysis 接口，保留应用目录中的 faces.ps1。程序不会保存检测到的人脸裁剪图或身份信息。原有“只试压”仍会在指定目录导出样片与对比截图。
+处理明细和 CSV 的纹理数值为相对误差 / 增益。误差越低越好，增益反映与原始纹理相符的分量。各人物片段在目标 96 时使用 CQ 或 ICQ 28 校准，目标每提高 1，校准值降低 1，受参数上限约束。允许相对误差比校准样片高 3%，增益最多降低 0.03。门槛为本版实验值。成片必须再次通过验证。最多增加 4 个人物片段，额外片段不参与体积预测。
+
+Choose Portrait under Metric for Smart checks plus cheek texture checks. The default SSIM and existing Smart modes are unchanged. More settings includes NVIDIA P6/P7 and Temporal AQ. Try AV1 NVENC, Portrait, target 96 and cap 29. Sampling cannot guarantee visually lossless output.
+Windows PowerShell 5.1 and Windows FaceAnalysis run locally. Keep faces.ps1 in the application directory. Missing support or no suitable faces triggers a visible fallback to Smart. No face crops or identities are saved. Test-only mode still exports its usual sample clips and comparison frames.
+Texture fields show relative error / gain. At target 96 the calibration sample uses CQ or ICQ 28, reduced by one for each additional point and limited by the selected cap. The experimental limits allow a 3% relative error increase and a 0.03 drop in gain. Output is checked again. Up to four additional portrait windows are excluded from size prediction.
+
+
+1.12.3 试压和正式压缩会自动校正可确认的关键帧倒退、重复时间戳及极短的片尾间隔。先校正时间，再按区间取帧。不会改写原片。若出现无法确认的时间跳变或连续异常，正式编码仍会停止。长片报告记录总数，超过 64 处时展示前 60 处和末 4 处。试压可换附近等长且不重叠的片段补测，结果仅供估算。正式编码仍检查原片每帧，修复后自动逐帧复核，并核对时长和音轨首尾。无损直拷不改时间戳。
+处理明细和 CSV 中的位置相对原片首帧。# 表示当前样片或编码段中的帧号。同一位置多档试压只计一次，正式编码记录优先。补测记录列出原起点和新起点。
+
+Test and full encoding automatically correct verified keyframe reversals, duplicates and very short penultimate intervals before choosing frames. Reports show totals and at most the first 60 and last 4 entries for long lists. Test samples may move to nearby disjoint windows. The estimate does not guarantee a successful encode. Actual encoding checks the original frames and forces full verification after timing repairs. Stream copy is unchanged.
+Details and CSV positions are relative to the first source picture. Frame numbers are local to each sample or encode. Repeated probes at one position count once. Encoding details take precedence.
+
+EXE 和 Start.cmd 运行相同的界面与处理逻辑。免安装版直接双击 ClearFrame.exe，或在 PowerShell 中运行 .\Start.cmd 保留控制台。请完整解压，保留 app 和 runtime。
+独立源码版可用 Start.cmd 启动。如果未找到本地运行环境，请使用 Python 3.12/3.13 x64 运行 Install.cmd 安装依赖。
+新增移除选中、右键移除和 Delete，支持 Ctrl/Shift 多选。只会更改队列，不会删除原片、样片、成片或报告。任务运行中不可移除。试压后移除同一来源的某一段会移除该来源的全部分段。文件夹下单独移除的影片在后续扫描中会跳过，重新添加它或重新添加文件夹可以恢复。
+修复部分 H.264 文件因 PyAV 附加信息类型无法试压的问题，优化展开和收起设置的绘制速度。
+
+The portable EXE and Start.cmd run the same app. Start.cmd keeps a console open. Keep app and runtime beside the launcher. For the source package use Install.cmd if a compatible environment is missing.
+Select one or more sources and press Delete or choose Remove. This removes all rows for the selected sources from the queue only. Re-add a file or folder to restore excluded sources. Source videos, outputs and reports remain on disk.
+
 ClearFrame 1.12  |  Windows 10/11 x64  |  Intel QSV / NVIDIA NVENC
 
 1.12  智能画质检测

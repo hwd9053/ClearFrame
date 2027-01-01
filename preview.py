@@ -559,7 +559,7 @@ class Preview:
         self.app.join=self.output_mode.current()==0
         self.app.snap.current(self.snap)
         self.app.range_view()
-        if self.app.paths:self.app.add(self.app.paths.copy())
+        if self.app.paths:self.app.show_sources()
         self.app.note.set(tr('本批次共用同一份片段列表，各文件实际关键帧可能不同。'))
         self.close()
     def close(self):

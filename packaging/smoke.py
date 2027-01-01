@@ -17,18 +17,22 @@ import i18n
 
 def window():
     user = ctypes.windll.user32
-    title = i18n.ENGLISH['ClearFrame 1.12   /   视频压缩与剪辑']
+    version = Path(__file__).with_name('VERSION').read_text().strip()
+    title = i18n.ENGLISH[f'ClearFrame {version}   /   视频压缩与剪辑']
     (code / 'language.json').write_text('"en"')
     assert not user.FindWindowW(None, title)
     subprocess.run([app / 'ClearFrame.exe'], check=True, timeout=10)
     for _ in range(150):
         hwnd = user.FindWindowW(None, title)
         if hwnd and user.IsWindowVisible(hwnd):
-            time.sleep(1)
+            # Give the encoder probe time to finish before closing the GUI.
+            time.sleep(4)
             assert user.IsWindowVisible(hwnd)
             user.PostMessageW(hwnd, 0x0010, 0, 0)
             for _ in range(50):
                 if not user.IsWindow(hwnd):
+                    # Closing the Tk window can precede process and DLL teardown.
+                    time.sleep(2)
                     print('ClearFrame.exe opened and closed the main window')
                     return
                 time.sleep(.1)
@@ -54,6 +58,12 @@ def media():
             mux.mux(packet)
     assert 'libvmaf' in av.filter.filters_available
     import engine
+    from types import SimpleNamespace
+    frame = SimpleNamespace(format=SimpleNamespace(name='yuv420p'), color_trc=1,
+                            color_primaries=1, color_range=1, rotation=0,
+                            interlaced_frame=False, is_corrupt=False,
+                            side_data=[av.sidedata.sidedata.Type.SEI_UNREGISTERED])
+    engine.guard(frame)
     engine.ff = 'pyav'
     engine.cancel = Path.cwd() / 'cancel'
     result = engine.vmaf(engine.trial_pairs(src, src, (0, 5)), 12., 0.)
@@ -86,5 +96,12 @@ if __name__ == '__main__':
         assert path.is_relative_to(app), (path, app)
     assert 'ssim' in av.filter.filters_available
     assert Path(ClearFrame.probe()['backend']).samefile(sys.executable)
+    assert (code / 'faces.ps1').is_file()
+    subprocess.run(['cmd.exe', '/d', '/c', 'Start.cmd', '--check'], cwd=app, check=True, timeout=45)
+    import unittest
+    suite = unittest.defaultTestLoader.discover(str(Path(__file__).resolve().parents[1] / 'tests'),
+                                                pattern='test_portrait.py')
+    results = unittest.TextTestRunner(verbosity=2).run(suite)
+    assert results.testsRun and results.wasSuccessful() and not results.skipped
     media()
     window()

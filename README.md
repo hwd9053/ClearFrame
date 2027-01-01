@@ -4,7 +4,7 @@
 
 **Is a video worth compressing? Find out before encoding the entire file.** ClearFrame is a local video compressor for Windows. It tests short clips on your NVIDIA or Intel GPU and skips files that miss your quality or space-saving target. Batch encode to AV1 or H.265 (HEVC) with NVENC or QSV, or trim and join clips without re-encoding.
 
-[**Download for Windows x64 · Portable ZIP**](https://github.com/hwd9053/ClearFrame/releases/download/v1.12.0/ClearFrame-1.12.0-Windows-x64.zip) · [Release notes](https://github.com/hwd9053/ClearFrame/releases/tag/v1.12.0) · [Quick start](#quick-start) · [Real test results](#which-videos-are-worth-compressing)
+[**Download for Windows x64 · Portable ZIP**](https://github.com/hwd9053/ClearFrame/releases/download/v1.13.0/ClearFrame-1.13.0-Windows-x64.zip) · [Release notes](https://github.com/hwd9053/ClearFrame/releases/tag/v1.13.0) · [Quick start](#quick-start) · [Real test results](#which-videos-are-worth-compressing)
 
 ## Which videos are worth compressing?
 
@@ -42,7 +42,7 @@ All four scored above 0.990, yet both noisy outputs grew. This is why the size c
 ### How ClearFrame decides on a full encode
 
 1. **Sample the video.** Test the entire clip if it runs under 15 seconds. Otherwise take three 4-second samples at different points, or five for videos of 10 minutes or longer.
-2. **Check quality.** Choose SSIM, VMAF or Smart. At each CQ or ICQ setting, the lowest mean score among the clips must meet your target. One failing clip rules out that setting.
+2. **Check quality.** Choose SSIM, VMAF, Smart or Portrait. At each CQ or ICQ setting, the lowest mean score among the clips must meet your target. One failing clip rules out that setting.
 3. **Estimate savings.** Choose the smallest estimated output among the settings tested that passed. Include audio in the estimate. By default, skip files predicted to save less than 20%.
 4. **Verify the result.** Check the actual file size against the savings target. Standard scores selected sections. Strict also decodes the entire file. Quick reuses the test score and is available with standalone SSIM or VMAF.
 
@@ -62,8 +62,8 @@ Trimming alone needs no hardware encoder. Compression requires a GPU and driver 
 
 **Windows 10 / 11 x64** · English and Simplified Chinese · [MITNC-1.1](LICENSE)
 
-1. [Download the portable ZIP](https://github.com/hwd9053/ClearFrame/releases/download/v1.12.0/ClearFrame-1.12.0-Windows-x64.zip) and extract the **entire folder** to a writable location. For upgrades, use a fresh folder.
-2. Double-click **ClearFrame.exe**. Keep the `app` and `runtime` folders beside it. Python is bundled.
+1. [Download the portable ZIP](https://github.com/hwd9053/ClearFrame/releases/download/v1.13.0/ClearFrame-1.13.0-Windows-x64.zip) and extract the **entire folder** to a writable location. For upgrades, use a fresh folder.
+2. Double-click **ClearFrame.exe**. Keep the `app` and `runtime` folders beside it. Python is bundled. For console output, run `.\Start.cmd` in PowerShell. Run `.\Start.cmd --check` to check the installation and encoder detection.
 3. Choose **Add videos** or **Add folder**. Try one short video first and check the output before starting a batch.
 
 <details>
@@ -77,7 +77,7 @@ Trimming alone needs no hardware encoder. Compression requires a GPU and driver 
 
 ClearFrame leaves the originals untouched. It saves results in `ClearFrame_Output` by default and skips existing filenames unless you change that setting.
 
-**Language** · ClearFrame 1.12 starts in Simplified Chinese on a Chinese-language Windows desktop and in English elsewhere. Use the selector at the top right to switch between **English** and **简体中文** when idle. Your choice is saved for the next launch. Existing results and reports keep their original language.
+**Language** · ClearFrame 1.13 starts in Simplified Chinese on a Chinese-language Windows desktop and in English elsewhere. Use the selector at the top right to switch between **English** and **简体中文** when idle. Your choice is saved for the next launch. Existing results and reports keep their original language.
 
 ## Trim multiple clips
 
@@ -131,6 +131,12 @@ Choose **Smart** under **Metric** and run **Test encode** first. The Windows por
 
 Standalone **VMAF** also uses continuous frames, with P5 and the worst second shown for reference only. Scoring uses the current libvmaf default model. Rerun older tests for a comparable baseline.
 
+### Portrait and timestamp repair
+
+Choose **Metric → Portrait** to add cheek texture checks to Smart. ClearFrame uses Windows PowerShell 5.1 and Windows face detection locally. It can test up to four extra clips without including them in the size estimate. If detection is unavailable or finds no usable faces, ClearFrame reports the fallback to Smart. Sampling can miss fine detail. Compare the test clips before committing to a full encode.
+
+Test and full encodes now correct certain repeated or backward timestamps. ClearFrame verifies the repaired timeline frame by frame and stops a full encode if timing remains ambiguous. The source file stays unchanged. Stream-copy trimming keeps the original timing.
+
 ### Compare your own results
 
 Run a full encode with standard or strict verification. Download [case_report.py](tools/case_report.py) with **Download raw file** and place it beside ClearFrame.exe. In PowerShell, run the following from that folder, replacing the CSV path with yours.
@@ -139,16 +145,16 @@ Run a full encode with standard or strict verification. Download [case_report.py
 .\runtime\python.exe .\case_report.py "C:\Videos\report.csv"
 ```
 
-The script reads a ClearFrame 1.12 report locally and prints a Markdown table of completed full encodes. It omits filenames, paths, trims and skipped jobs. Savings use actual byte counts. **Test min** is the lowest clip score. **Output mean** is the verified average across sections or sampled frames. Quick verification shows **N/A**. Review the table before sharing and include the GPU and type of footage.
+The script reads a ClearFrame 1.13 report locally and prints a Markdown table of completed full encodes. It omits filenames, paths, trims and skipped jobs. Savings use actual byte counts. **Test min** is the lowest clip score. **Output mean** is the verified average across sections or sampled frames. Quick verification shows **N/A**. Review the table before sharing and include the GPU and type of footage.
 
 Reports include local file paths. Remove personal details before posting them publicly. See the [detailed guide in Chinese](使用说明.txt) for format limitations and version history.
 
 ## Development and tests
 
-Run these commands from the project root. The unit tests use only the Python standard library. The second command generates temporary test footage and requires the installed dependencies and an NVIDIA GPU with H.264 and AV1 encoding support.
+Run these commands from the project root. Install the dependencies with **Install.cmd** first. The portrait tests require PyAV. The second command generates temporary test footage and requires the installed dependencies and an NVIDIA GPU with H.264 and AV1 encoding support.
 
 ```powershell
-py -3 -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
 .\.venv\Scripts\python.exe selftest.py
 ```
 

@@ -94,6 +94,7 @@ class Window:
         self.backend=self.ff=None
         self.busy=self.closing=False
         self.paths=[]
+        self.excluded=set()
         self.viewer=None
         self.rows={}
         self.out=tk.StringVar()
@@ -118,7 +119,7 @@ class Window:
         self.device=tk.StringVar(value=tr('检测硬件编码…'))
         self.summary=tk.StringVar(value='')
         self.note=tk.StringVar(value=tr('双击结果可打开样片目录或成片。原文件始终保留。'))
-        r.title(tr('ClearFrame 1.12   /   视频压缩与剪辑'))
+        r.title(tr('ClearFrame 1.13.0   /   视频压缩与剪辑'))
         r.configure(bg=BG)
         self.scale=ui.scale(r)
         if not r.winfo_ismapped():
@@ -131,7 +132,7 @@ class Window:
         header.pack(fill='x')
         ui.mark(header).pack(side='left',padx=(24,11),pady=14)
         self.label(header,'ClearFrame',17,NAVY,True).pack(side='left')
-        self.label(header,'1.12',9,MUTED).pack(side='left',padx=(8,0),pady=(5,0))
+        self.label(header,'1.13.0',9,MUTED).pack(side='left',padx=(8,0),pady=(5,0))
         self.languages=ttk.Combobox(header,values=i18n.LABELS,width=11,state='readonly',font=(FONT,10))
         self.languages.current(i18n.CODES.index(i18n.language()))
         self.languages.pack(side='right',padx=(16,24))
@@ -192,11 +193,11 @@ class Window:
         enc=self.encoderbar
         self.codec=field(enc,0,tr('编码'),encoder_labels(),5)
         self.codec.bind('<<ComboboxSelected>>',self.device_change)
-        self.metric=field(enc,1,tr('指标'),['SSIM'],3)
+        self.metric=field(enc,1,tr('指标'),['SSIM'],4)
         self.quality=field(enc,2,tr('画质下限'),['0.980','0.985','0.990','0.992','0.995','0.997'],3,2)
         self.minimum=field(enc,3,tr('至少节省'),['5%','10%','15%','20%','30%','40%'],3,3)
         self.metric.bind('<<ComboboxSelected>>',self.metric_change)
-        self.cap=field(enc,4,tr('参数上限'),['28','36','44','48'],3,2)
+        self.cap=field(enc,4,tr('参数上限'),['24','26','28','29','30','32','34','36','40','44','48'],3,9)
         self.review=field(enc,5,tr('成片复核'),[tr('快速'),tr('标准'),tr('严格')],3,1)
         self.review.bind('<<ComboboxSelected>>',self.show_review)
         self.container=field(self.options,0,tr('封装'),[tr('自动'),'MP4','MKV'],3)
@@ -209,6 +210,17 @@ class Window:
         self.forcebox=ttk.Checkbutton(self.options,variable=self.force,cursor='hand2')
         self.forcebox.grid(row=1,column=3,sticky='w')
         self.widgets.append(self.forcebox)
+        self.nvbar=self.bar(settings)
+        self.preset=field(self.nvbar,0,tr('NVIDIA 编码预设'),['P6','P7'],3)
+        self.temporal=field(self.nvbar,1,tr('时间 AQ'),[tr('关'),tr('开')],3)
+        # Keep the queue visible when trimming with advanced options on a small display.
+        for col, control in enumerate((self.preset,self.temporal)):
+            self.nvbar.columnconfigure(col,weight=0,uniform='')
+            control.caption.grid_configure(row=0,column=col*2,pady=0,padx=(0,8))
+            control.configure(width=6)
+            control.grid_configure(row=0,column=col*2+1)
+        self.nvbar.columnconfigure(4,weight=1)
+        self.label(self.nvbar,tr('只影响 NVIDIA 编码。P7 更慢，时间 AQ 的效果因场景而异。'),9,MUTED).grid(row=0,column=4,sticky='w')
         for control in (self.container,self.naming):
             control.bind('<<ComboboxSelected>>',self.name_example)
         self.settings_end=tk.Frame(settings,bg=WHITE,height=13)
@@ -245,6 +257,8 @@ class Window:
         self.btn(tools,tr('添加文件夹'),self.addfolder,side='right',symbol='folder')
         self.btn(tools,tr('处理明细'),self.details,'Quiet',side='right',lock=False)
         self.btn(tools,tr('清空'),self.clear,'Quiet',side='right')
+        self.remove_button=self.btn(tools,tr('移除选中'),self.remove_selected,'Quiet',side='right')
+        self.remove_button.state(['disabled'])
         self.label(tools,self.summary,10,TEAL,True).pack(side='left',fill='x',expand=True)
         note=self.label(queue_panel,self.note,9,MUTED)
         note.pack(side='bottom',fill='x',padx=16,pady=9)
@@ -252,7 +266,7 @@ class Window:
         tk.Frame(queue_panel,bg=ui.LINE,height=1).pack(side='bottom',fill='x')
         area=tk.Frame(queue_panel,bg=WHITE)
         area.pack(fill='both',expand=True,padx=10,pady=(12,0))
-        self.table=ttk.Treeview(area,show='headings',columns=list('abcdefgh'),selectmode='browse',height=1)
+        self.table=ttk.Treeview(area,show='headings',columns=list('abcdefgh'),selectmode='extended',height=1)
         for key,title,w in zip('abcdefgh',[tr('视频文件'),tr('原编码 / 尺寸'),tr('原大小'),tr('档位'),tr('评分'),tr('预计 / 实际'),tr('体积变化'),tr('处理状态')],[180,148,90,76,80,115,148,225]):
             self.table.heading(key,text=title,anchor='w')
             w=round(w*self.scale)
@@ -265,6 +279,12 @@ class Window:
         self.table.tag_configure('alt',background='#f8fafe')
         self.table.bind('<Double-1>',self.openrow)
         self.table.bind('<<TreeviewSelect>>',self.detail)
+        self.table.bind('<Delete>',self.remove_selected)
+        self.table.bind('<Control-a>',self.select_all)
+        self.table.bind('<Control-A>',self.select_all)
+        self.table.bind('<Button-3>',self.queue_menu)
+        self.context_menu=tk.Menu(self.table,tearoff=False)
+        self.context_menu.add_command(label=tr('移除选中'),accelerator='Del',command=self.remove_selected)
         self.empty=tk.Frame(area,bg=WHITE)
         self.empty.place(relx=.5,rely=.5,y=18,anchor='center')
         self.empty_title=self.label(self.empty,tr('添加视频开始处理'),13,NAVY,True)
@@ -307,13 +327,19 @@ class Window:
 
     def layout_options(self):
         compress=self.compress.get()
-        # Always reinsert in order when switching modes with options open.
-        for bar in (self.options,self.encoderbar,self.trimbar):bar.pack_forget()
-        for bar,show in ((self.trimbar,self.trim.get()),(self.encoderbar,compress),
-                         (self.options,self.expanded)):
+        # Insert before the next visible row without unmapping existing controls.
+        before=self.settings_end
+        for bar,show in ((self.nvbar,self.expanded and compress and self.codec.current()>=2),(self.options,self.expanded),(self.encoderbar,compress),
+                         (self.trimbar,self.trim.get())):
             if show:
-                bar.pack(fill='x',padx=16,pady=(10,0),before=self.settings_end)
+                if not bar.winfo_manager():
+                    bar.pack(fill='x',padx=16,pady=(7,0),before=before)
+                before=bar
+            elif bar.winfo_manager():
+                bar.pack_forget()
         self.more.configure(text=tr('收起设置') if self.expanded else tr('更多设置'))
+        if getattr(self.options,'compress_mode',None)==compress:return
+        self.options.compress_mode=compress
         for item in (self.container, self.naming, self.container.caption,
                      self.naming.caption, self.forcebox):
             if compress:item.grid()
@@ -331,9 +357,10 @@ class Window:
         if self.busy or (self.viewer and not self.viewer.closed):
             self.languages.current(i18n.CODES.index(i18n.language()))
             return
-        names=('codec','metric','quality','minimum','cap','review','container','naming','conflict','snap')
+        names=('codec','metric','quality','minimum','cap','review','container','naming','conflict','snap','preset','temporal')
         choices={name:getattr(self,name).current() for name in names}
-        selection=self.table.focus()
+        focus=self.table.focus()
+        selection=[self.table.index(i) for i in self.table.selection()]
         scroll=self.table.yview()[0]
         progress=self.pb['value']
         records=[(key,self.table.item(key,'values'),self.table.item(key,'tags'))
@@ -341,7 +368,7 @@ class Window:
         i18n.set_language(language)
         for child in self.r.winfo_children():child.destroy()
         self.build()
-        if self.ff:self.metric.configure(values=['SSIM','VMAF',tr('智能')])
+        if self.ff:self.metric.configure(values=['SSIM','VMAF',tr('智能'),tr('人物细节优先')])
         for name,index in choices.items():
             getattr(self,name).current(index)
             if name=='metric':self.metric_change()
@@ -361,10 +388,10 @@ class Window:
             self.status.set(self.finish_text())
             self.note.set(tr('已有任务记录保留原语言，新任务将使用所选语言。'))
         elif self.paths:
-            self.add(self.paths.copy())
-        if selection and self.table.exists(selection):
-            self.table.focus(selection)
-            self.table.selection_set(selection)
+            self.show_sources()
+        items=self.table.get_children()
+        if focus and self.table.exists(focus):self.table.focus(focus)
+        if selection:self.table.selection_set([items[i] for i in selection if i<len(items)])
         try:i18n.save_language()
         except OSError:
             messagebox.showwarning(tr('语言设置'),tr('无法保存语言偏好，本次运行仍使用所选语言。'))
@@ -385,7 +412,7 @@ class Window:
     def single_mode(self):
         self.segments=[]
         self.range_view()
-        if self.paths:self.add(self.paths.copy())
+        if self.paths:self.show_sources()
     def range_view(self):
         merged=self.segments and self.join and self.trim.get()
         if merged and self.compress.get():
@@ -409,7 +436,7 @@ class Window:
         compress,trim=self.compress.get(),self.trim.get()
         if self.last_mode!=(compress,trim):
             self.last_mode=(compress,trim)
-            if self.paths:self.add(self.paths.copy())
+            if self.paths:self.show_sources()
         self.layout_options()
         self.snap.config(state='disabled' if compress else 'readonly')
         self.go.config(text=(tr('剪辑并压缩') if trim else tr('开始批量压缩')) if compress else tr('导出无损片段'))
@@ -430,6 +457,10 @@ class Window:
         self.device_change()
         if not self.backend:self.codec.config(state='disabled')
     def show_review(self,*_):
+        if self.metric.current()==3:
+            if self.review.current()==0:self.review.current(1)
+            self.note.set(tr('人物细节优先 · 智能评分加脸颊纹理检查。仅在本机检测，未找到合适人脸时使用智能模式。'))
+            return
         if self.metric.current()==2:
             if self.review.current()==0:self.review.current(1)
             self.note.set(tr('智能 · SSIM 初筛，连续帧 VMAF 检查均分、P5 和最弱一秒。至少使用标准复核。'))
@@ -458,6 +489,7 @@ class Window:
         if self.trim.get():stem+=tr(' [剪辑 …]')
         self.example.set(stem+[f' [{c}]','',f' [{c}-{hardware.upper()}]'][self.naming.current()]+ending)
     def device_change(self,*_):
+        self.layout_options()
         self.name_example()
         if not self.compress.get():
             self.device.set(tr('无损剪辑  /  无需编码器') if self.trim.get() else tr('等待选择'))
@@ -480,7 +512,13 @@ class Window:
         if not paths:return
         for s in paths:
             p=Path(s).resolve()
+            if p.is_dir():
+                self.excluded={x for x in self.excluded if not x.is_relative_to(p)}
+            self.excluded.discard(p)
             if p not in self.paths:self.paths.append(p)
+        self.show_sources()
+
+    def show_sources(self):
         if not self.out.get():
             p=self.paths[0]
             self.out.set(str((p if p.is_dir() else p.parent)/'ClearFrame_Output'))
@@ -494,12 +532,14 @@ class Window:
         self.note.set(tr('双击待处理视频打开剪辑预览。批量处理共用同一份片段列表。') if self.trim.get() else tr('只试压会为全部来源生成无声样片和 A/B 同帧截图。建议先选 1～3 个视频。'))
     def reset(self):
         self.table.delete(*self.table.get_children())
+        self.remove_button.state(['disabled'])
         self.rows={}
         self.empty.place_forget()
         self.pb['value']=0
     def clear(self):
         self.reset()
         self.paths=[]
+        self.excluded.clear()
         self.out.set('')
         self.segments=[]
         self.join=True
@@ -511,6 +551,66 @@ class Window:
         self.summary.set('')
         if self.backend:self.status.set(tr('已就绪   ·   仅在本机处理'))
         self.note.set(tr('原文件始终保留。'))
+    def select_all(self,event=None):
+        self.table.selection_set(self.table.get_children())
+        return 'break'
+
+    def queue_menu(self,event):
+        key=self.table.identify_row(event.y)
+        if self.busy or not key:return
+        if key not in self.table.selection():self.table.selection_set(key)
+        self.table.focus(key)
+        self.table.focus_set()
+        try:self.context_menu.tk_popup(event.x_root,event.y_root)
+        finally:self.context_menu.grab_release()
+
+    def remove_selected(self,event=None):
+        selected=set(self.table.selection())
+        if self.busy or not selected:return 'break'
+        # Result rows can represent individual clips or children of a folder.
+        # Remove the selected source from future runs, never the file on disk.
+        keys=self.table.get_children()
+        if self.rows:
+            sources={Path(self.rows[key]['file']) for key in selected}
+            self.excluded.update(sources)
+            self.paths=[p for p in self.paths if p not in sources]
+            selected={k for k,row in self.rows.items() if Path(row['file']) in sources}
+        else:
+            sources={p for key,p in zip(keys,self.paths) if key in selected}
+            self.paths=[p for p in self.paths if p not in sources]
+            for p in sources:
+                self.excluded={x for x in self.excluded if not x.is_relative_to(p)}
+            self.excluded.update(p for p in sources if any(p.is_relative_to(parent) for parent in self.paths))
+        if not self.paths or (len(selected)==len(keys) and not getattr(self,'was_stopped',False)):
+            self.clear()
+            return 'break'
+        index=next(i for i,k in enumerate(keys) if k in selected)
+        self.table.delete(*selected)
+        for k in selected:self.rows.pop(k,None)
+        if self.rows:
+            self.count=sum(bool(x.get('done')) for x in self.rows.values())
+            self.total=max(1,self.total-len(selected))
+            self.complete=sum(bool(x.get('result')) or x.get('outcome')=='checked' for x in self.rows.values())
+            self.skip=sum(x.get('outcome')=='skipped' for x in self.rows.values())
+            self.fail=max(0,self.count-self.complete-self.skip)
+            self.saved=sum(x.get('_saved',0) for x in self.rows.values())
+            self.pb['value']=100*self.count/self.total
+            self.summary.set(self.progress_text())
+            self.status.set(self.finish_text())
+        elif not self.table.get_children():
+            self.show_sources()
+        else:
+            self.summary.set(tr('{0} 个来源  ·  处理列表中全部项目',len(self.paths)))
+        self.name_example()
+        self.note.set(tr('已从队列移除 {0} 个来源，磁盘文件未更改。',len(sources)))
+        self.remove_button.state(['disabled'])
+        remaining=self.table.get_children()
+        if remaining:
+            key=remaining[min(index,len(remaining)-1)]
+            self.table.focus(key)
+            self.table.see(key)
+        return 'break'
+
     def pick(self):
         d=filedialog.askdirectory()
         if d:self.out.set(d)
@@ -518,9 +618,16 @@ class Window:
         if self.out.get() and Path(self.out.get()).is_dir():os.startfile(str(Path(self.out.get()).resolve()))
         else:messagebox.showinfo(tr('输出目录'),tr('开始任务后会自动创建目录。'))
     def selected(self):
-        return self.rows.get(self.table.focus(),{})
+        keys=self.table.selection()
+        return self.rows.get(keys[0],{}) if len(keys)==1 else {}
     def detail(self,*_):
-        item=self.selected()
+        selected=self.table.selection()
+        self.remove_button.state(['disabled'] if self.busy or not selected else ['!disabled'])
+        if not selected:return
+        if len(selected)>1:
+            self.note.set(tr('已选 {0} 项 · Delete 从队列移除，保留磁盘文件。',len(selected)))
+            return
+        item=self.rows.get(selected[0],{})
         if item:
             ratios=f"   SAR {item['sar']}  ·  DAR {item['dar']}" if item.get('sar') else ''
             self.note.set(item.get('state','')+ratios+'   |   '+str(item.get('result') or (item.get('file','') if item.get('done') else item.get('planned') or item.get('file',''))))
@@ -533,6 +640,14 @@ class Window:
             if row.get('part_scores'):cut+=tr('各段档位和评分\n')+row['part_scores'].replace(' | ','\n')+'\n'
             if row.get('stream_copy'):
                 cut+=tr('直拷验证    ')+(tr('轨道数据包一致') if row.get('copy_verified') else tr('未导出'))+'\n'
+        if row and row.get('nv_settings'):
+            cut+=row['nv_settings']+'\n'
+        if row and row.get('face_status'):
+            cut+=tr('人物细节优先')+' · '+row['face_status']+'\n'
+            if row.get('face_times'):cut+=tr('人物片段起点  ')+row['face_times']+'\n'
+            if row.get('face_limit'):cut+=tr('纹理指标为相对误差（越低越好） / 纹理增益（下限）。\n')+tr('校准档位与门槛  ')+str(row['face_limit'])+'\n'
+            for key,label in [('face_trial',tr('试压纹理')),('face_review',tr('成片纹理'))]:
+                if row.get(key):cut+=label+'  '+str(row[key])+'\n'
         if row and row.get('vmaf_backend'):
             cut+=tr('智能')+' · ' if row.get('smart_mode') else ''
             cut+='VMAF · '+row['vmaf_backend']+'\n'
@@ -541,6 +656,13 @@ class Window:
                 if key+'_p5' in row:
                     cut+=tr('{0}    P5 {1:.2f} · 最弱一秒 {2:.2f} @ {3:.2f}s\n',title,
                             row[key+'_p5'],row[key+'_worst'],row[key+'_at'])
+        if row and row.get('pts_details'):
+            cut+=tr('时间戳异常位置 {0} · 正式编码修复 {1} 帧\n',row['pts_count'],row['pts_full'])
+            notes=row['pts_details'].split(' | ')
+            cut+='\n'.join(notes[:4])+'\n'
+            if len(notes)>4:cut+=tr('更多时间戳记录见 CSV 报告。\n')
+            if row.get('pts_retests'):
+                cut+=tr('补测起点  ')+row['pts_retests']+'\n'+tr('补测仅用于估算，正式编码仍会检查原位置。\n')
         if row and not row.get('history'):
             return messagebox.showinfo(tr('处理明细'),Path(row['file']).name+'\n\n'+cut+row.get('state','')+'\n'+row.get('result',''))
         if not row:
@@ -580,7 +702,22 @@ class Window:
             info+='\n'
         info+=tr('各档最低片段均分与估计收益\n')+row['history'].replace(' | ','\n')
         info+=tr('\n\n未达标的档位会提前停止测试。\n')+row.get('state','')
-        messagebox.showinfo(tr('试压明细'),info)
+        if not row.get('face_status'):
+            return messagebox.showinfo(tr('试压明细'),info)
+        # Long texture reports should remain readable on a laptop display.
+        from tkinter.scrolledtext import ScrolledText
+        popup=tk.Toplevel(self.r)
+        popup.title(tr('处理明细'))
+        popup.transient(self.r)
+        popup.configure(bg=WHITE)
+        popup.geometry(f'{min(self.r.winfo_screenwidth()-80,round(800*self.scale))}x{min(self.r.winfo_screenheight()-120,round(605*self.scale))}')
+        body=ScrolledText(popup,wrap='word',font=(FONT,10),bg=WHITE,fg=NAVY,
+                          relief='flat',padx=16,pady=14,spacing3=4)
+        body.pack(fill='both',expand=True)
+        body.insert('1.0',info)
+        body.configure(state='disabled')
+        popup.bind('<Escape>',lambda event:popup.destroy())
+        body.focus_set()
     def open_preview(self):
         if self.busy:return
         if self.viewer and not self.viewer.closed:
@@ -592,7 +729,7 @@ class Window:
             if not self.paths:return
         row=self.selected()
         if row.get('file'):path=Path(row['file'])
-        elif self.table.focus() and not self.rows:path=self.paths[self.table.index(self.table.focus())]
+        elif self.table.selection() and not self.rows:path=self.paths[self.table.index(self.table.selection()[0])]
         else:path=self.paths[0]
         if path.is_dir():
             file=filedialog.askopenfilename(title=tr('选择文件夹中要预览的视频'),initialdir=str(path),
@@ -610,7 +747,7 @@ class Window:
         row=self.selected()
         if self.trim.get() and not row and not self.busy:return self.open_preview()
         if row.get('result') and Path(row['result']).exists():os.startfile(row['result'])
-        elif row and (row.get('history') or row.get('requested')):self.details()
+        elif row and (row.get('history') or row.get('requested') or row.get('pts_details') or row.get('face_status')):self.details()
         elif row:messagebox.showinfo(tr('处理详情'),row['file']+'\n\n'+row.get('state',''))
     def lock(self,busy):
         self.busy=busy
@@ -619,7 +756,9 @@ class Window:
             self.stopbutton.config(state='normal')
             self.stopbutton.pack(side='right',padx=(8,0))
         else:self.stopbutton.pack_forget()
-        if not busy:self.mode_changed()
+        if not busy:
+            self.mode_changed()
+            self.remove_button.state(['!disabled'] if self.table.selection() else ['disabled'])
     def start(self,trial):
         if self.busy:return
         if not self.backend:return messagebox.showinfo(tr('环境检测'),self.status.get()+'\n'+self.note.get())
@@ -647,7 +786,7 @@ class Window:
         if trims:self.note.set(tr('本批次使用同一组剪点。多段试压时会分别生成样片。'))
         job=dict(language=i18n.language(),trims=trims,join=self.join,compress=self.compress.get(),review=("fast","standard","strict")[self.review.current()],codec=ENCODERS[self.codec.current()],container=('auto','mp4','mkv')[self.container.current()],
                  naming=('codec','plain','device')[self.naming.current()],number=self.conflict.current()==1,target=float(self.quality.get()),minimum=int(self.minimum.get()[:-1]),
-                 cap=int(self.cap.get()),force=self.force.get(),smart=self.metric.current()==2,ff=self.ff if self.metric.current()>0 else None,paths=list(map(str,self.paths)),trial=trial,root=self.out.get(),cancel=str(self.cancel))
+                 cap=int(self.cap.get()),force=self.force.get(),smart=self.metric.current()>=2,portrait=self.metric.current()==3,preset=self.preset.get().lower(),temporal=self.temporal.current()==1,ff=self.ff if self.metric.current()>0 else None,paths=list(map(str,self.paths)),exclude=list(map(str,self.excluded)),trial=trial,root=self.out.get(),cancel=str(self.cancel))
         threading.Thread(target=self.worker,args=(job,),daemon=True).start()
     def worker(self,job):
         try:
@@ -690,7 +829,7 @@ class Window:
             self.mode_changed()
             self.device_change()
             self.status.set(tr('已就绪   ·   仅在本机处理'))
-            if self.ff:self.metric.configure(values=['SSIM','VMAF',tr('智能')])
+            if self.ff:self.metric.configure(values=['SSIM','VMAF',tr('智能'),tr('人物细节优先')])
             return
         if 'problem' in d:
             self.probe_failed=True
@@ -721,6 +860,11 @@ class Window:
         if 'finish' in d or 'stopped' in d:
             self.was_stopped='stopped' in d
             self.status.set(self.finish_text())
+            if self.fail:
+                failures=[x for x in self.rows.values() if x.get('outcome')=='failed']
+                if failures:
+                    self.note.set(failures[0].get('state','')+'  ·  '+tr('处理明细'))
+                    return
             self.note.set(tr('双击查看实际范围。仅检查剪点，未写出视频。') if self.trial and not self.compress.get() else tr('双击打开样片或成片。处理明细及 CSV 可查看实际剪辑时间。'))
             return
         if 'file' in d:
@@ -736,7 +880,8 @@ class Window:
             if row.get('result') or d.get('outcome')=='checked':
                 self.complete+=1
                 if self.compress.get() and (not self.trial or row.get('gain',0)>=int(self.minimum.get()[:-1])):
-                    self.saved+=max(0,row['size']-row.get('actual',row.get('estimated',0)))
+                    row['_saved']=max(0,row['size']-row.get('actual',row.get('estimated',0)))
+                    self.saved+=row['_saved']
             elif d.get('outcome')=='skipped':self.skip+=1
             else:self.fail+=1
             self.pb['value']=self.count/self.total*100
@@ -748,6 +893,10 @@ class Window:
         label=row.get('state',tr('等待'))
         if row.get('done') and row.get('result') and 'review_done' in row:
             label=tr('完成 · {0} {1:.2f} 秒', row['review_done'], row['review_seconds'])
+            if row.get('pts_full'):
+                label=tr('完成 · 修复 {0} 帧 · 已复核',row['pts_full'])
+        if row.get('face_fallback') and row.get('done') and row.get('result'):
+            label=tr('已回退智能 · ')+label
         if row.get('sar') not in (None,'1:1') and row.get('done') and row.get('result'):
             label+=tr(' · 比例保留')
         vals=[Path(row['file']).name,row.get('media','—'),size(row.get('size')),row.get('cq','—'),((tr('试 ') if row.get('fast_review') else '')+f"{row['score']:.4f}" if 'score' in row else '—'),

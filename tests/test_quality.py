@@ -53,7 +53,7 @@ class SearchTests(unittest.TestCase):
         with patch.dict(sys.modules, {'av': Mock()}):
             import engine as worker
 
-        def transcode(src, out, cq, info, segment=None, cut=None):
+        def transcode(src, out, cq, info, segment=None, cut=None, timing=None):
             # Extra windows are deliberately twenty times larger.
             size = 40000 if not segment else (20000 if segment[1] == 2 else 1031 - cq)
             out.write_bytes(bytes(size))
